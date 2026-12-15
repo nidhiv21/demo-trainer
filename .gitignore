@@ -1,0 +1,20 @@
+# Dependencies and build output
+node_modules/
+out/
+dist/
+release/
+
+# Logs and local junk
+logs/
+*.log
+.DS_Store
+Thumbs.db
+
+# Bundled FFmpeg binaries (downloaded at build time, too large for git)
+resources/ffmpeg/
+
+# Test demo projects recorded during development
+test-projects/
+
+# Local Claude Code settings
+.claude/settings.local.json
