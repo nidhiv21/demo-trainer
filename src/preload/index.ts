@@ -8,6 +8,10 @@ const api: DemoTrainerApi = {
   stopRecording: () => ipcRenderer.invoke(IPC.stopRecording),
   resetRecorder: () => ipcRenderer.invoke(IPC.resetRecorder),
   openLastProjectFolder: () => ipcRenderer.invoke(IPC.openLastProjectFolder),
+  pickProject: (mode) => ipcRenderer.invoke(IPC.pickProject, mode),
+  makeQuickSteps: (folder, replace) => ipcRenderer.invoke(IPC.makeQuickSteps, folder, replace),
+  loadSteps: (folder) => ipcRenderer.invoke(IPC.loadSteps, folder),
+  openFolder: (folder) => ipcRenderer.invoke(IPC.openFolder, folder),
   onRecorderState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: RecorderState): void => callback(state)
     ipcRenderer.on(IPC.recorderState, listener)

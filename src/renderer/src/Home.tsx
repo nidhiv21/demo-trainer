@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { FfmpegStatus } from '@shared/api'
+import type { FfmpegStatus, LoadedProject, ProjectFolderInfo } from '@shared/api'
 import { formatClock } from '@shared/recording'
+import { StepList, StepsSource } from './Steps'
 import { useRecorderState } from './useRecorderState'
+
+type View = { kind: 'home' } | { kind: 'source'; info: ProjectFolderInfo } | { kind: 'steps'; loaded: LoadedProject }
 
 export function Home(): React.JSX.Element {
   const state = useRecorderState()
@@ -12,6 +15,55 @@ export function Home(): React.JSX.Element {
     void window.demoTrainer.checkFfmpeg().then(setFfmpeg)
   }
   useEffect(checkFfmpeg, [])
+
+  const [view, setView] = useState<View>({ kind: 'home' })
+  const [pickError, setPickError] = useState<string | null>(null)
+  const [reloadError, setReloadError] = useState<string | null>(null)
+
+  const pickProject = (mode: 'current' | 'choose'): void => {
+    setPickError(null)
+    void window.demoTrainer.pickProject(mode).then((result) => {
+      if (result.kind === 'picked') setView({ kind: 'source', info: result.info })
+      else if (result.kind === 'error') {
+        setPickError(result.message)
+        setView({ kind: 'home' })
+      }
+    })
+  }
+  const goHome = (): void => {
+    setReloadError(null)
+    setView({ kind: 'home' })
+  }
+
+  if (view.kind === 'source') {
+    return (
+      <StepsSource
+        key={view.info.folder}
+        info={view.info}
+        onLoaded={(loaded) => setView({ kind: 'steps', loaded })}
+        onChooseOther={() => pickProject('choose')}
+        onBack={goHome}
+      />
+    )
+  }
+  if (view.kind === 'steps') {
+    const folder = view.loaded.folder
+    return (
+      <StepList
+        loaded={view.loaded}
+        error={reloadError}
+        onDismissError={() => setReloadError(null)}
+        onReload={() => {
+          setReloadError(null)
+          void window.demoTrainer.loadSteps(folder).then((result) => {
+            if (result.kind === 'loaded') setView({ kind: 'steps', loaded: result.loaded })
+            else if (result.kind === 'error') setReloadError(result.message)
+          })
+        }}
+        onBack={goHome}
+      />
+    )
+  }
 
   const busy = state.kind === 'starting' || state.kind === 'recording' || state.kind === 'saving'
   const canRecord = ffmpeg?.ok === true && !busy
@@ -31,10 +83,10 @@ export function Home(): React.JSX.Element {
           <span className="label">Start recording</span>
           <span className="hint">Records your main screen and your clicks</span>
         </button>
-        <button className="big-button" disabled title="Coming in Phase 2">
+        <button className="big-button" disabled={busy} onClick={() => pickProject('current')}>
           <span className="icon">☰</span>
           <span className="label">Quick steps / Load steps</span>
-          <span className="hint">Coming soon</span>
+          <span className="hint">Make steps from the clicks, or load steps written by /process-demo</span>
         </button>
         <button className="big-button" disabled title="Coming in Phase 3">
           <span className="icon">📂</span>
@@ -47,6 +99,21 @@ export function Home(): React.JSX.Element {
           <span className="hint">Coming soon</span>
         </button>
       </div>
+
+      {pickError && (
+        <div className="panel error">
+          <strong>That folder can't be used</strong>
+          <div className="message">{pickError}</div>
+          <div className="panel-buttons">
+            <button className="small-button" onClick={() => pickProject('choose')}>
+              Choose another folder
+            </button>
+            <button className="small-button secondary" onClick={() => setPickError(null)}>
+              OK
+            </button>
+          </div>
+        </div>
+      )}
 
       <StatusPanel />
     </main>
@@ -77,7 +144,10 @@ export function Home(): React.JSX.Element {
             </div>
             <div className="path">{state.folder}</div>
             <div className="panel-buttons">
-              <button className="small-button" onClick={() => void window.demoTrainer.openLastProjectFolder()}>
+              <button className="small-button" onClick={() => pickProject('current')}>
+                Next: make steps
+              </button>
+              <button className="small-button secondary" onClick={() => void window.demoTrainer.openLastProjectFolder()}>
                 Open the project folder
               </button>
               <button className="small-button secondary" onClick={() => void window.demoTrainer.resetRecorder()}>

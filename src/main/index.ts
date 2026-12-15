@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { IPC, type RecorderState } from '@shared/api'
 import { evenCaptureRect, type Rect } from '@shared/recording'
 import { findFfmpeg } from './ffmpeg'
-import { log } from './log'
+import { log, logFilePath } from './log'
+import { ensureFolderIsKnown, handleAssetProtocol, loadSteps, makeQuickSteps, pickProject, registerAssetScheme, rememberFolder } from './project'
 import { Recorder } from './recorder'
 
 let mainWindow: BrowserWindow | null = null
@@ -100,9 +101,23 @@ const recorder = new Recorder(
     mainMonitorScreenRect: () => evenCaptureRect(toPhysical(null, screen.getPrimaryDisplay().bounds))
   },
   (state: RecorderState) => {
+    if (state.kind === 'finished') rememberFolder(state.folder)
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.recorderState, state)
   }
 )
+
+/** Runs a project action so the screen always gets an answer: never a silent hang. */
+async function safely<T>(what: string, action: () => T | Promise<T>): Promise<T | { kind: 'error'; message: string }> {
+  try {
+    return await action()
+  } catch (err) {
+    log(`Unexpected problem while ${what}`, err)
+    return {
+      kind: 'error',
+      message: `Something unexpected went wrong while ${what}. Try again. If it keeps happening, restart Demo Trainer.\n\nTechnical details were saved to: ${logFilePath()}`
+    }
+  }
+}
 
 function registerIpc(): void {
   ipcMain.handle(IPC.checkFfmpeg, () => findFfmpeg(true))
@@ -117,7 +132,21 @@ function registerIpc(): void {
       if (error) log(`Could not open folder ${folder}: ${error}`)
     }
   })
+  ipcMain.handle(IPC.pickProject, (_e, mode: 'current' | 'choose') =>
+    safely('choosing a project folder', () => pickProject(mode === 'choose' ? 'choose' : 'current', mainWindow, recorder.getLastFolder()))
+  )
+  ipcMain.handle(IPC.makeQuickSteps, (_e, folder: string, replace: boolean) =>
+    safely('making Quick steps', () => makeQuickSteps(folder, replace === true))
+  )
+  ipcMain.handle(IPC.loadSteps, (_e, folder: string) => safely('loading steps', () => loadSteps(folder)))
+  ipcMain.handle(IPC.openFolder, async (_e, folder: string) => {
+    if (!ensureFolderIsKnown(folder)) return
+    const error = await shell.openPath(folder)
+    if (error) log(`Could not open folder ${folder}: ${error}`)
+  })
 }
+
+registerAssetScheme()
 
 process.on('uncaughtException', (err) => log('Uncaught error', err))
 process.on('unhandledRejection', (err) => log('Unhandled promise rejection', err))
@@ -133,6 +162,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   void app.whenReady().then(() => {
     log(`Demo Trainer ${app.getVersion()} starting`)
+    handleAssetProtocol()
     registerIpc()
     createMainWindow()
   })

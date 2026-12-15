@@ -1,4 +1,5 @@
 // The typed bridge between the screens (renderer) and the main process.
+import type { ProjectFile } from './project'
 
 export type FfmpegStatus =
   | { ok: true; source: 'bundled' | 'system'; path: string; version: string }
@@ -12,6 +13,36 @@ export type RecorderState =
   | { kind: 'finished'; folder: string; clickCount: number; duration: number }
   | { kind: 'error'; message: string }
 
+/** What a project folder holds, before steps are made or loaded. */
+export interface ProjectFolderInfo {
+  folder: string
+  /** Number of clicks in events.json, or null when there is no events.json. */
+  clickCount: number | null
+  /** True when the folder already has a project.json. */
+  hasProject: boolean
+}
+
+export type PickProjectResult =
+  | { kind: 'picked'; info: ProjectFolderInfo }
+  | { kind: 'cancelled' }
+  | { kind: 'error'; message: string }
+
+export interface LoadedProject {
+  folder: string
+  /** Base URL for files in the project folder, e.g. "demo-project://3f9a.../". */
+  assetBase: string
+  project: ProjectFile
+  /** Plain-language notes that don't stop loading (e.g. a missing screenshot). */
+  warnings: string[]
+  /** Ids of steps whose screenshot file is missing. */
+  missingScreenshots: string[]
+}
+
+export type StepsResult =
+  | { kind: 'loaded'; loaded: LoadedProject }
+  | { kind: 'confirm-replace'; stepCount: number }
+  | { kind: 'error'; message: string }
+
 export interface DemoTrainerApi {
   checkFfmpeg(): Promise<FfmpegStatus>
   getRecorderState(): Promise<RecorderState>
@@ -22,6 +53,17 @@ export interface DemoTrainerApi {
   /** Back to the start screen after a finished recording or an error. */
   resetRecorder(): Promise<void>
   onRecorderState(callback: (state: RecorderState) => void): () => void
+  /**
+   * 'current': the project just recorded or last used (asks for a folder if there is none).
+   * 'choose': always asks for a folder.
+   */
+  pickProject(mode: 'current' | 'choose'): Promise<PickProjectResult>
+  /** Makes project.json with one empty step per click. Asks first (confirm-replace) if one exists. */
+  makeQuickSteps(folder: string, replace: boolean): Promise<StepsResult>
+  /** Reads project.json (for example one written by /process-demo). */
+  loadSteps(folder: string): Promise<StepsResult>
+  /** Opens a project folder in File Explorer. */
+  openFolder(folder: string): Promise<void>
 }
 
 export const IPC = {
@@ -31,5 +73,9 @@ export const IPC = {
   stopRecording: 'recorder:stop',
   resetRecorder: 'recorder:reset',
   recorderState: 'recorder:state',
-  openLastProjectFolder: 'project:open-last-folder'
+  openLastProjectFolder: 'project:open-last-folder',
+  pickProject: 'project:pick',
+  makeQuickSteps: 'project:quick-steps',
+  loadSteps: 'project:load-steps',
+  openFolder: 'project:open-folder'
 } as const
