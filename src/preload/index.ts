@@ -12,6 +12,9 @@ const api: DemoTrainerApi = {
   makeQuickSteps: (folder, replace) => ipcRenderer.invoke(IPC.makeQuickSteps, folder, replace),
   loadSteps: (folder) => ipcRenderer.invoke(IPC.loadSteps, folder),
   openFolder: (folder) => ipcRenderer.invoke(IPC.openFolder, folder),
+  openProject: () => ipcRenderer.invoke(IPC.openProject),
+  saveProject: (folder, project) => ipcRenderer.invoke(IPC.saveProject, folder, project),
+  setUnsavedChanges: (unsaved) => ipcRenderer.send(IPC.setUnsavedChanges, unsaved === true),
   onRecorderState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: RecorderState): void => callback(state)
     ipcRenderer.on(IPC.recorderState, listener)

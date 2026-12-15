@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { FfmpegStatus, LoadedProject, ProjectFolderInfo } from '@shared/api'
 import { formatClock } from '@shared/recording'
-import { StepList, StepsSource } from './Steps'
+import { StepEditor } from './Editor'
+import { StepsSource } from './Steps'
 import { useRecorderState } from './useRecorderState'
 
 type View = { kind: 'home' } | { kind: 'source'; info: ProjectFolderInfo } | { kind: 'steps'; loaded: LoadedProject }
@@ -18,7 +19,6 @@ export function Home(): React.JSX.Element {
 
   const [view, setView] = useState<View>({ kind: 'home' })
   const [pickError, setPickError] = useState<string | null>(null)
-  const [reloadError, setReloadError] = useState<string | null>(null)
 
   const pickProject = (mode: 'current' | 'choose'): void => {
     setPickError(null)
@@ -30,10 +30,21 @@ export function Home(): React.JSX.Element {
       }
     })
   }
-  const goHome = (): void => {
-    setReloadError(null)
-    setView({ kind: 'home' })
+  const openProject = (): void => {
+    setPickError(null)
+    void window.demoTrainer.openProject().then(
+      (result) => {
+        if (result.kind === 'loaded') setView({ kind: 'steps', loaded: result.loaded })
+        else if (result.kind === 'needs-steps') setView({ kind: 'source', info: result.info })
+        else if (result.kind === 'error') {
+          setPickError(result.message)
+          setView({ kind: 'home' })
+        }
+      },
+      () => setPickError('Demo Trainer did not answer. Restart Demo Trainer and try again.')
+    )
   }
+  const goHome = (): void => setView({ kind: 'home' })
 
   if (view.kind === 'source') {
     return (
@@ -47,22 +58,7 @@ export function Home(): React.JSX.Element {
     )
   }
   if (view.kind === 'steps') {
-    const folder = view.loaded.folder
-    return (
-      <StepList
-        loaded={view.loaded}
-        error={reloadError}
-        onDismissError={() => setReloadError(null)}
-        onReload={() => {
-          setReloadError(null)
-          void window.demoTrainer.loadSteps(folder).then((result) => {
-            if (result.kind === 'loaded') setView({ kind: 'steps', loaded: result.loaded })
-            else if (result.kind === 'error') setReloadError(result.message)
-          })
-        }}
-        onBack={goHome}
-      />
-    )
+    return <StepEditor key={view.loaded.folder} loaded={view.loaded} onBack={goHome} />
   }
 
   const busy = state.kind === 'starting' || state.kind === 'recording' || state.kind === 'saving'
@@ -88,10 +84,10 @@ export function Home(): React.JSX.Element {
           <span className="label">Quick steps / Load steps</span>
           <span className="hint">Make steps from the clicks, or load steps written by /process-demo</span>
         </button>
-        <button className="big-button" disabled title="Coming in Phase 3">
+        <button className="big-button" disabled={busy} onClick={openProject}>
           <span className="icon">📂</span>
           <span className="label">Open project</span>
-          <span className="hint">Coming soon</span>
+          <span className="hint">Open a saved demo folder to edit its steps (also one a colleague sent you)</span>
         </button>
         <button className="big-button" disabled title="Coming in Phase 4">
           <span className="icon">⇪</span>
@@ -105,7 +101,7 @@ export function Home(): React.JSX.Element {
           <strong>That folder can't be used</strong>
           <div className="message">{pickError}</div>
           <div className="panel-buttons">
-            <button className="small-button" onClick={() => pickProject('choose')}>
+            <button className="small-button" onClick={openProject}>
               Choose another folder
             </button>
             <button className="small-button secondary" onClick={() => setPickError(null)}>

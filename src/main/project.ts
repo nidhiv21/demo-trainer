@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { LoadedProject, PickProjectResult, ProjectFolderInfo, StepsResult } from '@shared/api'
+import type { LoadedProject, OpenProjectResult, PickProjectResult, ProjectFolderInfo, SaveResult, StepsResult } from '@shared/api'
 import {
   buildQuickSteps,
   checkEventsFile,
@@ -222,6 +222,45 @@ function describeLoaded(folder: string, project: ProjectFile, warnings: string[]
     allWarnings.push(`The video (${project.video}) is missing from the project folder. Check that the whole project folder was copied or unzipped.`)
   }
   return { folder, assetBase: assetBase(folder), project, warnings: allWarnings, missingScreenshots }
+}
+
+/** Saves the edited steps. The project is checked again first, so a bad file is never written. */
+export function saveProject(folder: string, data: unknown): SaveResult {
+  if (!isKnown(folder)) return { kind: 'error', message: 'Demo Trainer lost track of this project folder. Click Open project, choose the folder again, and redo your last changes.' }
+  if (!existsSync(folder)) {
+    return {
+      kind: 'error',
+      message: 'The project folder is no longer where it was (it may have been moved or deleted). Put it back, then click Save again. Or click Open project and choose its new place (unsaved changes will be lost).'
+    }
+  }
+  const result = validateProject(data)
+  if (!result.ok) {
+    log(`Refused to save project.json in ${folder}`, result.problems)
+    return { kind: 'error', message: withDetails(`The steps could not be saved because something in them is not right:\n${result.problems.slice(0, 6).map((p) => `• ${p}`).join('\n')}`) }
+  }
+  const project = result.project
+  try {
+    writeProject(folder, project)
+  } catch (err) {
+    log(`Could not write project.json in ${folder}`, err)
+    return {
+      kind: 'error',
+      message: withDetails('The steps could not be saved. Close any program that has project.json open, check there is free disk space, then click Save again.')
+    }
+  }
+  log(`Saved ${project.steps.length} steps to ${join(folder, PROJECT_FILE)}`)
+  return { kind: 'saved', project }
+}
+
+/** Open project: choose a folder; if it has steps, load them straight away. */
+export async function openProject(parent: BrowserWindow | null): Promise<OpenProjectResult> {
+  const picked = await pickProject('choose', parent, null)
+  if (picked.kind !== 'picked') return picked
+  if (!picked.info.hasProject) return { kind: 'needs-steps', info: picked.info }
+  const loaded = loadSteps(picked.info.folder)
+  if (loaded.kind === 'loaded') return loaded
+  if (loaded.kind === 'error') return loaded
+  return { kind: 'needs-steps', info: picked.info }
 }
 
 export function ensureFolderIsKnown(folder: string): boolean {

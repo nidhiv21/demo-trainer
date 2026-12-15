@@ -72,3 +72,56 @@ button:disabled { cursor: not-allowed; }
 .stop-button:hover:not(:disabled) { background: #dc2626; }
 .stop-button:disabled { opacity: 0.6; }
 @keyframes blink { 50% { opacity: 0.3; } }
+
+/* Step editor (Phase 3) */
+.editor-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 10px 0; margin-bottom: 8px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; }
+.save-status { margin-left: auto; font-size: 15px; color: #4b5563; }
+.save-status .unsaved { color: #b45309; font-weight: 600; }
+.save-button { font-size: 17px; padding: 10px 22px; font-weight: 600; }
+.small-button:disabled { opacity: 0.5; }
+.small-button.thin { padding: 5px 12px; font-size: 14px; }
+.editor-help { color: #4b5563; font-size: 14px; margin: 8px 0 0; }
+
+.field { display: flex; flex-direction: column; gap: 3px; }
+.field .field-label { font-size: 13px; font-weight: 600; color: #4b5563; }
+.field input, .field textarea { font-family: inherit; font-size: 15px; padding: 7px 9px; border: 1px solid #d1d5db; border-radius: 6px; background: white; color: #1f2937; resize: vertical; }
+.field input:focus, .field textarea:focus { outline: 2px solid #93c5fd; border-color: #2563eb; }
+.field.empty input, .field.empty textarea { border-color: #f59e0b; background: #fffdf5; }
+.field input::placeholder, .field textarea::placeholder { color: #9ca3af; font-style: italic; }
+.project-title input { font-size: 22px; font-weight: 600; padding: 8px 10px; }
+
+.step-card.editable { transition: opacity 0.1s; }
+.step-card.dragging { opacity: 0.4; }
+.step-card.drop-before { box-shadow: 0 -4px 0 #2563eb; }
+.step-card.drop-after { box-shadow: 0 4px 0 #2563eb; }
+.step-side { display: flex; flex-direction: column; align-items: center; gap: 6px; flex-shrink: 0; }
+.icon-button { width: 34px; height: 30px; border: 1px solid #d1d5db; border-radius: 6px; background: white; font-size: 13px; }
+.icon-button:hover:not(:disabled) { border-color: #2563eb; }
+.icon-button:disabled { opacity: 0.35; }
+.drag-handle { font-size: 22px; color: #6b7280; cursor: grab; user-select: none; padding: 2px 6px; }
+.drag-handle:active { cursor: grabbing; }
+.step-picture { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex-shrink: 0; }
+.thumb.clickable { cursor: pointer; }
+.thumb.clickable:hover { outline: 2px solid #2563eb; }
+.step-actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; font-size: 14px; }
+.step-actions .delete { color: #b91c1c; }
+
+.modal-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(17, 24, 39, 0.7); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal { background: white; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 100%; max-height: 100%; }
+.modal-head { display: flex; flex-direction: column; gap: 2px; }
+.modal-foot { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.modal-foot .muted-text { margin-right: auto; }
+.muted-text { color: #6b7280; font-size: 14px; }
+.box-stage { overflow: auto; display: flex; justify-content: center; }
+.box-image { position: relative; display: inline-block; line-height: 0; user-select: none; }
+.box-image img { display: block; max-width: calc(100vw - 80px); max-height: calc(100vh - 200px); }
+.edit-box { position: absolute; border: 3px solid #ef4444; box-shadow: 0 0 0 1px white; cursor: move; touch-action: none; background: rgba(239, 68, 68, 0.08); }
+.handle { position: absolute; width: 14px; height: 14px; background: white; border: 2px solid #ef4444; border-radius: 3px; touch-action: none; }
+.handle-nw { left: -9px; top: -9px; cursor: nwse-resize; }
+.handle-n { left: calc(50% - 7px); top: -9px; cursor: ns-resize; }
+.handle-ne { right: -9px; top: -9px; cursor: nesw-resize; }
+.handle-e { right: -9px; top: calc(50% - 7px); cursor: ew-resize; }
+.handle-se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+.handle-s { left: calc(50% - 7px); bottom: -9px; cursor: ns-resize; }
+.handle-sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
+.handle-w { left: -9px; top: calc(50% - 7px); cursor: ew-resize; }

@@ -1,14 +1,26 @@
-import { app, BrowserWindow, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { IPC, type RecorderState } from '@shared/api'
 import { evenCaptureRect, type Rect } from '@shared/recording'
 import { findFfmpeg } from './ffmpeg'
 import { log, logFilePath } from './log'
-import { ensureFolderIsKnown, handleAssetProtocol, loadSteps, makeQuickSteps, pickProject, registerAssetScheme, rememberFolder } from './project'
+import {
+  ensureFolderIsKnown,
+  handleAssetProtocol,
+  loadSteps,
+  makeQuickSteps,
+  openProject,
+  pickProject,
+  registerAssetScheme,
+  rememberFolder,
+  saveProject
+} from './project'
 import { Recorder } from './recorder'
 
 let mainWindow: BrowserWindow | null = null
 let toolbarWindow: BrowserWindow | null = null
+/** True while the step editor has edits that are not saved yet. */
+let unsavedChanges = false
 
 const TOOLBAR_SIZE = { width: 240, height: 64 }
 
@@ -42,6 +54,21 @@ function createMainWindow(): void {
     webPreferences: secureWebPreferences()
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('close', (event) => {
+    if (!unsavedChanges || !mainWindow) return
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      title: 'Unsaved changes',
+      message: 'You have changes to the steps that are not saved yet.',
+      detail: 'Click "Keep editing", then click Save. Or close now and lose those changes.',
+      buttons: ['Keep editing', 'Close without saving'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    })
+    if (choice === 0) event.preventDefault()
+    else unsavedChanges = false
+  })
   mainWindow.on('closed', () => (mainWindow = null))
   loadScreen(mainWindow, 'home')
 }
@@ -139,6 +166,11 @@ function registerIpc(): void {
     safely('making Quick steps', () => makeQuickSteps(folder, replace === true))
   )
   ipcMain.handle(IPC.loadSteps, (_e, folder: string) => safely('loading steps', () => loadSteps(folder)))
+  ipcMain.handle(IPC.openProject, () => safely('opening the project', () => openProject(mainWindow)))
+  ipcMain.handle(IPC.saveProject, (_e, folder: string, project: unknown) => safely('saving the steps', () => saveProject(folder, project)))
+  ipcMain.on(IPC.setUnsavedChanges, (e, unsaved: unknown) => {
+    if (mainWindow && e.sender === mainWindow.webContents) unsavedChanges = unsaved === true
+  })
   ipcMain.handle(IPC.openFolder, async (_e, folder: string) => {
     if (!ensureFolderIsKnown(folder)) return
     const error = await shell.openPath(folder)

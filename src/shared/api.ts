@@ -43,6 +43,15 @@ export type StepsResult =
   | { kind: 'confirm-replace'; stepCount: number }
   | { kind: 'error'; message: string }
 
+export type SaveResult = { kind: 'saved'; project: ProjectFile } | { kind: 'error'; message: string }
+
+/** Open project: goes straight to the editor when the folder already has steps. */
+export type OpenProjectResult =
+  | { kind: 'loaded'; loaded: LoadedProject }
+  | { kind: 'needs-steps'; info: ProjectFolderInfo }
+  | { kind: 'cancelled' }
+  | { kind: 'error'; message: string }
+
 export interface DemoTrainerApi {
   checkFfmpeg(): Promise<FfmpegStatus>
   getRecorderState(): Promise<RecorderState>
@@ -64,6 +73,12 @@ export interface DemoTrainerApi {
   loadSteps(folder: string): Promise<StepsResult>
   /** Opens a project folder in File Explorer. */
   openFolder(folder: string): Promise<void>
+  /** Asks for a project folder and loads its steps (Open project). */
+  openProject(): Promise<OpenProjectResult>
+  /** Saves the edited steps to project.json. */
+  saveProject(folder: string, project: ProjectFile): Promise<SaveResult>
+  /** Tells the main window whether there are unsaved edits, so closing can warn. */
+  setUnsavedChanges(unsaved: boolean): void
 }
 
 export const IPC = {
@@ -77,5 +92,8 @@ export const IPC = {
   pickProject: 'project:pick',
   makeQuickSteps: 'project:quick-steps',
   loadSteps: 'project:load-steps',
-  openFolder: 'project:open-folder'
+  openFolder: 'project:open-folder',
+  openProject: 'project:open',
+  saveProject: 'project:save',
+  setUnsavedChanges: 'project:unsaved'
 } as const
