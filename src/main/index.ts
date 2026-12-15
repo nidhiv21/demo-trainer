@@ -1,0 +1,144 @@
+import { app, BrowserWindow, ipcMain, screen, shell } from 'electron'
+import { join } from 'node:path'
+import { IPC, type RecorderState } from '@shared/api'
+import { evenCaptureRect, type Rect } from '@shared/recording'
+import { findFfmpeg } from './ffmpeg'
+import { log } from './log'
+import { Recorder } from './recorder'
+
+let mainWindow: BrowserWindow | null = null
+let toolbarWindow: BrowserWindow | null = null
+
+const TOOLBAR_SIZE = { width: 240, height: 64 }
+
+function loadScreen(win: BrowserWindow, screenName: 'home' | 'toolbar'): void {
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!app.isPackaged && devUrl) {
+    void win.loadURL(`${devUrl}#${screenName}`)
+  } else {
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { hash: screenName })
+  }
+}
+
+function secureWebPreferences(): Electron.WebPreferences {
+  return {
+    preload: join(__dirname, '../preload/index.js'),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true
+  }
+}
+
+function createMainWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 900,
+    height: 640,
+    minWidth: 640,
+    minHeight: 480,
+    title: 'Demo Trainer',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: secureWebPreferences()
+  })
+  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('closed', () => (mainWindow = null))
+  loadScreen(mainWindow, 'home')
+}
+
+function toPhysical(win: BrowserWindow | null, r: Electron.Rectangle): Rect {
+  const p = screen.dipToScreenRect(win, r)
+  return { x: p.x, y: p.y, width: p.width, height: p.height }
+}
+
+const recorder = new Recorder(
+  {
+    hideMain: async () => {
+      mainWindow?.hide()
+      // Give Windows a moment to remove the window from the screen.
+      await new Promise((r) => setTimeout(r, 400))
+    },
+    showMain: () => {
+      if (!mainWindow) createMainWindow()
+      else {
+        mainWindow.show()
+        mainWindow.focus()
+      }
+    },
+    showToolbar: async () => {
+      const area = screen.getPrimaryDisplay().workArea
+      toolbarWindow = new BrowserWindow({
+        width: TOOLBAR_SIZE.width,
+        height: TOOLBAR_SIZE.height,
+        x: Math.round(area.x + (area.width - TOOLBAR_SIZE.width) / 2),
+        y: area.y + 8,
+        frame: false,
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        // Don't steal focus from the program being demonstrated.
+        focusable: false,
+        show: false,
+        backgroundColor: '#1f2937',
+        webPreferences: secureWebPreferences()
+      })
+      toolbarWindow.setAlwaysOnTop(true, 'screen-saver')
+      // Keep the Stop button out of the recorded video (Windows 10 2004 and later).
+      toolbarWindow.setContentProtection(true)
+      toolbarWindow.on('closed', () => (toolbarWindow = null))
+      loadScreen(toolbarWindow, 'toolbar')
+      await new Promise<void>((resolve) => toolbarWindow?.once('ready-to-show', () => resolve()))
+      toolbarWindow.showInactive()
+    },
+    toolbarScreenRect: () => (toolbarWindow ? toPhysical(toolbarWindow, toolbarWindow.getBounds()) : null),
+    closeToolbar: () => {
+      toolbarWindow?.destroy()
+      toolbarWindow = null
+    },
+    mainMonitorScreenRect: () => evenCaptureRect(toPhysical(null, screen.getPrimaryDisplay().bounds))
+  },
+  (state: RecorderState) => {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.recorderState, state)
+  }
+)
+
+function registerIpc(): void {
+  ipcMain.handle(IPC.checkFfmpeg, () => findFfmpeg(true))
+  ipcMain.handle(IPC.getRecorderState, () => recorder.getState())
+  ipcMain.handle(IPC.startRecording, () => recorder.start())
+  ipcMain.handle(IPC.stopRecording, () => recorder.stop())
+  ipcMain.handle(IPC.resetRecorder, () => recorder.reset())
+  ipcMain.handle(IPC.openLastProjectFolder, async () => {
+    const folder = recorder.getLastFolder()
+    if (folder) {
+      const error = await shell.openPath(folder)
+      if (error) log(`Could not open folder ${folder}: ${error}`)
+    }
+  })
+}
+
+process.on('uncaughtException', (err) => log('Uncaught error', err))
+process.on('unhandledRejection', (err) => log('Unhandled promise rejection', err))
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      if (mainWindow.isVisible()) mainWindow.focus()
+    }
+  })
+  void app.whenReady().then(() => {
+    log(`Demo Trainer ${app.getVersion()} starting`)
+    registerIpc()
+    createMainWindow()
+  })
+  app.on('before-quit', () => recorder.shutdown())
+  app.on('window-all-closed', () => {
+    // While recording, the main window is hidden on purpose: keep running.
+    if (recorder.getState().kind !== 'recording' && recorder.getState().kind !== 'starting') app.quit()
+  })
+}
