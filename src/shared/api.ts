@@ -52,6 +52,22 @@ export type OpenProjectResult =
   | { kind: 'cancelled' }
   | { kind: 'error'; message: string }
 
+/** The files Export makes in the project's exports/ folder. */
+export type ExportFileName = 'guide.docx' | 'slides.pptx'
+
+export type ExportResult =
+  | {
+      kind: 'done'
+      exportsFolder: string
+      /** Files that were made. */
+      made: ExportFileName[]
+      /** Files that could not be made, in plain words (e.g. open in Word). */
+      problems: string[]
+      /** Notes that didn't stop the export (e.g. a missing screenshot). */
+      warnings: string[]
+    }
+  | { kind: 'error'; message: string }
+
 export interface DemoTrainerApi {
   checkFfmpeg(): Promise<FfmpegStatus>
   getRecorderState(): Promise<RecorderState>
@@ -79,6 +95,10 @@ export interface DemoTrainerApi {
   saveProject(folder: string, project: ProjectFile): Promise<SaveResult>
   /** Tells the main window whether there are unsaved edits, so closing can warn. */
   setUnsavedChanges(unsaved: boolean): void
+  /** Rebuilds exports/guide.docx and exports/slides.pptx from the saved project.json. */
+  exportDocuments(folder: string): Promise<ExportResult>
+  /** Opens an exported file in Word or PowerPoint, or the exports folder in File Explorer. */
+  openExport(folder: string, what: ExportFileName | 'folder'): Promise<{ ok: true } | { ok: false; message: string }>
 }
 
 export const IPC = {
@@ -95,5 +115,7 @@ export const IPC = {
   openFolder: 'project:open-folder',
   openProject: 'project:open',
   saveProject: 'project:save',
-  setUnsavedChanges: 'project:unsaved'
+  setUnsavedChanges: 'project:unsaved',
+  exportDocuments: 'export:documents',
+  openExport: 'export:open'
 } as const

@@ -125,3 +125,8 @@ button:disabled { cursor: not-allowed; }
 .handle-s { left: calc(50% - 7px); bottom: -9px; cursor: ns-resize; }
 .handle-sw { left: -9px; bottom: -9px; cursor: nesw-resize; }
 .handle-w { left: -9px; top: calc(50% - 7px); cursor: ew-resize; }
+
+/* Export */
+.export-button { font-size: 17px; padding: 10px 22px; font-weight: 600; background: #16a34a; }
+.export-button:hover:not(:disabled) { background: #15803d; }
+.panel-buttons.wrap { flex-wrap: wrap; }

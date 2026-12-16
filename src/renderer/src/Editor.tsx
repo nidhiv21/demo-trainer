@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { LoadedProject } from '@shared/api'
+import type { ExportFileName, ExportResult, LoadedProject } from '@shared/api'
 import {
   deleteStep,
   dragBox,
@@ -16,7 +16,23 @@ import { TEXT_HINTS, type HighlightBox, type ProjectFile, type Step } from '@sha
 import { formatClock } from '@shared/recording'
 
 /** The step editor: edit text, reorder, delete, fix the highlight box, then Save. */
-export function StepEditor({ loaded, onBack }: { loaded: LoadedProject; onBack: () => void }): React.JSX.Element {
+type ExportStage =
+  | { kind: 'none' }
+  | { kind: 'save-first' }
+  | { kind: 'needs-text'; count: number }
+  | { kind: 'working' }
+  | { kind: 'finished'; result: ExportResult }
+
+export function StepEditor({
+  loaded,
+  onBack,
+  startExport = false
+}: {
+  loaded: LoadedProject
+  onBack: () => void
+  /** True when the user clicked Export on the start screen. */
+  startExport?: boolean
+}): React.JSX.Element {
   const { folder, assetBase, warnings } = loaded
   const [saved, setSaved] = useState<ProjectFile>(loaded.project)
   const [project, setProject] = useState<ProjectFile>(loaded.project)
@@ -28,6 +44,8 @@ export function StepEditor({ loaded, onBack }: { loaded: LoadedProject; onBack: 
   const [editingBox, setEditingBox] = useState<string | null>(null)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<number | null>(null)
+  const [exportStage, setExportStage] = useState<ExportStage>({ kind: 'none' })
+  const [openError, setOpenError] = useState<string | null>(null)
 
   const missing = new Set(loaded.missingScreenshots)
   const unsaved = projectsDiffer(project, saved)
@@ -79,6 +97,43 @@ export function StepEditor({ loaded, onBack }: { loaded: LoadedProject; onBack: 
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Export: always made from the saved project.json, so save first; then warn about empty text.
+  const runExport = async (): Promise<void> => {
+    setExportStage({ kind: 'working' })
+    setOpenError(null)
+    try {
+      setExportStage({ kind: 'finished', result: await window.demoTrainer.exportDocuments(folder) })
+    } catch {
+      setExportStage({
+        kind: 'finished',
+        result: { kind: 'error', message: 'Demo Trainer did not answer while exporting. Click Export again. If it keeps happening, restart Demo Trainer.' }
+      })
+    }
+  }
+  const checkTextThenExport = (steps: Step[]): void => {
+    const count = steps.filter((s) => s.needs_text).length
+    if (count > 0) setExportStage({ kind: 'needs-text', count })
+    else void runExport()
+  }
+  const startExporting = (): void => {
+    if (unsaved) setExportStage({ kind: 'save-first' })
+    else checkTextThenExport(project.steps)
+  }
+  const openExport = (what: ExportFileName | 'folder'): void => {
+    setOpenError(null)
+    void window.demoTrainer.openExport(folder, what).then((r) => {
+      if (!r.ok) setOpenError(r.message)
+    })
+  }
+  const startedFromHome = useRef(false)
+  useEffect(() => {
+    if (startExport && !startedFromHome.current) {
+      startedFromHome.current = true
+      checkTextThenExport(loaded.project.steps)
+    }
+    // Only once, when the editor opens from the start screen's Export button.
+  }, [])
+
   const back = (): void => {
     if (unsaved) setConfirmLeave(true)
     else onBack()
@@ -101,7 +156,32 @@ export function StepEditor({ loaded, onBack }: { loaded: LoadedProject; onBack: 
         <button className="small-button save-button" disabled={saving || !unsaved} onClick={() => void save()} title="Save (Ctrl+S)">
           💾 Save
         </button>
+        <button
+          className="small-button export-button"
+          disabled={saving || exportStage.kind === 'working'}
+          onClick={startExporting}
+          title="Make the Word guide and PowerPoint slides"
+        >
+          ⇪ Export
+        </button>
       </div>
+
+      <ExportPanel
+        stage={exportStage}
+        openError={openError}
+        onSaveAndExport={() => {
+          setExportStage({ kind: 'none' })
+          void save().then((ok) => {
+            if (ok) checkTextThenExport(project.steps)
+          })
+        }}
+        onExportAnyway={() => void runExport()}
+        onOpen={openExport}
+        onClose={() => {
+          setExportStage({ kind: 'none' })
+          setOpenError(null)
+        }}
+      />
 
       {confirmLeave && (
         <div className="panel warning">
@@ -310,6 +390,122 @@ export function StepEditor({ loaded, onBack }: { loaded: LoadedProject; onBack: 
       )}
     </main>
   )
+}
+
+function ExportPanel({
+  stage,
+  openError,
+  onSaveAndExport,
+  onExportAnyway,
+  onOpen,
+  onClose
+}: {
+  stage: ExportStage
+  openError: string | null
+  onSaveAndExport: () => void
+  onExportAnyway: () => void
+  onOpen: (what: ExportFileName | 'folder') => void
+  onClose: () => void
+}): React.JSX.Element | null {
+  switch (stage.kind) {
+    case 'none':
+      return null
+    case 'save-first':
+      return (
+        <div className="panel warning">
+          <strong>Save your changes first</strong>
+          <div>The Word guide and PowerPoint slides are made from the saved steps. Save your changes now and then export?</div>
+          <div className="panel-buttons">
+            <button className="small-button" onClick={onSaveAndExport}>
+              Save and export
+            </button>
+            <button className="small-button secondary" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )
+    case 'needs-text':
+      return (
+        <div className="panel warning">
+          <strong>
+            {stage.count} {stage.count === 1 ? 'step still needs' : 'steps still need'} text
+          </strong>
+          <div>
+            Steps with a yellow "Needs text" badge will appear in the guide and slides with that text missing. You can add the text first, or
+            export anyway and export again later.
+          </div>
+          <div className="panel-buttons">
+            <button className="small-button secondary" onClick={onClose}>
+              Go back and add text
+            </button>
+            <button className="small-button" onClick={onExportAnyway}>
+              Export anyway
+            </button>
+          </div>
+        </div>
+      )
+    case 'working':
+      return (
+        <div className="panel">
+          <strong>Making the Word guide and PowerPoint slides…</strong>
+          <div>This takes a few seconds.</div>
+        </div>
+      )
+    case 'finished': {
+      const r = stage.result
+      if (r.kind === 'error') {
+        return (
+          <div className="panel error">
+            <strong>The export didn't work</strong>
+            <div className="message">{r.message}</div>
+            <div className="panel-buttons">
+              <button className="small-button secondary" onClick={onClose}>
+                OK
+              </button>
+            </div>
+          </div>
+        )
+      }
+      const madeDocx = r.made.includes('guide.docx')
+      const madePptx = r.made.includes('slides.pptx')
+      return (
+        <div className={`panel ${r.problems.length > 0 ? 'warning' : 'success'}`}>
+          <strong>
+            {madeDocx && madePptx ? '✔ The Word guide and PowerPoint slides are ready' : madeDocx ? '✔ The Word guide is ready' : '✔ The PowerPoint slides are ready'}
+          </strong>
+          <div className="path">{r.exportsFolder}</div>
+          {r.problems.map((p) => (
+            <div key={p} className="message">
+              ✖ {p}
+            </div>
+          ))}
+          {r.warnings.map((w) => (
+            <div key={w}>⚠ {w}</div>
+          ))}
+          {openError && <div className="message">✖ {openError}</div>}
+          <div className="panel-buttons wrap">
+            {madeDocx && (
+              <button className="small-button" onClick={() => onOpen('guide.docx')}>
+                Open the Word guide
+              </button>
+            )}
+            {madePptx && (
+              <button className="small-button" onClick={() => onOpen('slides.pptx')}>
+                Open the PowerPoint slides
+              </button>
+            )}
+            <button className="small-button secondary" onClick={() => onOpen('folder')}>
+              Open the exports folder
+            </button>
+            <button className="small-button secondary" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      )
+    }
+  }
 }
 
 function TextInput({

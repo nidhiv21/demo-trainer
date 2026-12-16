@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { IPC, type RecorderState } from '@shared/api'
 import { evenCaptureRect, type Rect } from '@shared/recording'
+import { exportDocuments, exportPath } from './exports'
 import { findFfmpeg } from './ffmpeg'
 import { log, logFilePath } from './log'
 import {
@@ -170,6 +171,23 @@ function registerIpc(): void {
   ipcMain.handle(IPC.saveProject, (_e, folder: string, project: unknown) => safely('saving the steps', () => saveProject(folder, project)))
   ipcMain.on(IPC.setUnsavedChanges, (e, unsaved: unknown) => {
     if (mainWindow && e.sender === mainWindow.webContents) unsavedChanges = unsaved === true
+  })
+  ipcMain.handle(IPC.exportDocuments, (_e, folder: string) => safely('making the Word guide and PowerPoint slides', () => exportDocuments(folder)))
+  ipcMain.handle(IPC.openExport, async (_e, folder: string, requested: unknown) => {
+    const what = requested === 'guide.docx' || requested === 'slides.pptx' ? requested : 'folder'
+    const target = exportPath(folder, what)
+    if (!target) return { ok: false, message: 'Demo Trainer lost track of this project folder. Click Open project and choose it again.' }
+    const error = await shell.openPath(target)
+    if (!error) return { ok: true }
+    log(`Could not open ${target}: ${error}`)
+    const app = what === 'guide.docx' ? 'Word' : what === 'slides.pptx' ? 'PowerPoint' : 'File Explorer'
+    return {
+      ok: false,
+      message:
+        what === 'folder'
+          ? 'The exports folder could not be opened. Click "Open the folder" at the top and open the exports folder yourself.'
+          : `${what} could not be opened. Check that ${app} (or another program that opens ${what.endsWith('.docx') ? 'Word' : 'PowerPoint'} files) is installed, or open the exports folder and double-click the file.`
+    }
   })
   ipcMain.handle(IPC.openFolder, async (_e, folder: string) => {
     if (!ensureFolderIsKnown(folder)) return

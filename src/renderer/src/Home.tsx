@@ -5,7 +5,10 @@ import { StepEditor } from './Editor'
 import { StepsSource } from './Steps'
 import { useRecorderState } from './useRecorderState'
 
-type View = { kind: 'home' } | { kind: 'source'; info: ProjectFolderInfo } | { kind: 'steps'; loaded: LoadedProject }
+type View =
+  | { kind: 'home' }
+  | { kind: 'source'; info: ProjectFolderInfo }
+  | { kind: 'steps'; loaded: LoadedProject; startExport?: boolean }
 
 export function Home(): React.JSX.Element {
   const state = useRecorderState()
@@ -44,6 +47,27 @@ export function Home(): React.JSX.Element {
       () => setPickError('Demo Trainer did not answer. Restart Demo Trainer and try again.')
     )
   }
+  // Export from the start screen: open the current project's steps, then export from the editor.
+  const exportProject = (): void => {
+    setPickError(null)
+    void window.demoTrainer.pickProject('current').then(
+      async (picked) => {
+        if (picked.kind === 'cancelled') return
+        if (picked.kind === 'error') {
+          setPickError(picked.message)
+          return
+        }
+        if (!picked.info.hasProject) {
+          setView({ kind: 'source', info: picked.info })
+          return
+        }
+        const result = await window.demoTrainer.loadSteps(picked.info.folder)
+        if (result.kind === 'loaded') setView({ kind: 'steps', loaded: result.loaded, startExport: true })
+        else if (result.kind === 'error') setPickError(result.message)
+      },
+      () => setPickError('Demo Trainer did not answer. Restart Demo Trainer and try again.')
+    )
+  }
   const goHome = (): void => setView({ kind: 'home' })
 
   if (view.kind === 'source') {
@@ -58,7 +82,7 @@ export function Home(): React.JSX.Element {
     )
   }
   if (view.kind === 'steps') {
-    return <StepEditor key={view.loaded.folder} loaded={view.loaded} onBack={goHome} />
+    return <StepEditor key={view.loaded.folder} loaded={view.loaded} onBack={goHome} startExport={view.startExport} />
   }
 
   const busy = state.kind === 'starting' || state.kind === 'recording' || state.kind === 'saving'
@@ -89,10 +113,10 @@ export function Home(): React.JSX.Element {
           <span className="label">Open project</span>
           <span className="hint">Open a saved demo folder to edit its steps (also one a colleague sent you)</span>
         </button>
-        <button className="big-button" disabled title="Coming in Phase 4">
+        <button className="big-button" disabled={busy} onClick={exportProject}>
           <span className="icon">⇪</span>
           <span className="label">Export</span>
-          <span className="hint">Coming soon</span>
+          <span className="hint">Make the Word guide and PowerPoint slides (the video comes in a later version)</span>
         </button>
       </div>
 

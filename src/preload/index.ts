@@ -15,6 +15,8 @@ const api: DemoTrainerApi = {
   openProject: () => ipcRenderer.invoke(IPC.openProject),
   saveProject: (folder, project) => ipcRenderer.invoke(IPC.saveProject, folder, project),
   setUnsavedChanges: (unsaved) => ipcRenderer.send(IPC.setUnsavedChanges, unsaved === true),
+  exportDocuments: (folder) => ipcRenderer.invoke(IPC.exportDocuments, folder),
+  openExport: (folder, what) => ipcRenderer.invoke(IPC.openExport, folder, what),
   onRecorderState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: RecorderState): void => callback(state)
     ipcRenderer.on(IPC.recorderState, listener)
