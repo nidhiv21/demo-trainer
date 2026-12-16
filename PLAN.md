@@ -8,6 +8,7 @@ Demo Trainer is a Windows desktop app that turns a screen-recorded software demo
 
 **Rules for this version**
 - **Zero budget:** only free, open-source tools. No paid APIs or services, no internet needed while running.
+  The one exception is Phase 7: if the user chooses Google Gemini, the app sends screenshots to Google using the user's **own free API key**. This is optional, the app asks first, and everything else still works offline.
 - **Simple:** only the features listed here. Anything else is under "Left for later".
 - **Portable:** runs on colleagues' Windows PCs with **no Claude Code, Node, Git or FFmpeg**. Unzip, then double-click.
 
@@ -146,6 +147,9 @@ Every error message says what went wrong **and what to do next**, for example:
 | docx | Word export |
 | Windows built-in voice (System.Speech) | Narration |
 | electron-builder | Building the portable zip |
+| whisper.cpp (Phase 6, optional) | Offline speech-to-text of your recorded voice |
+| Ollama (Phase 7, optional) | Local, offline AI for Auto-write |
+| Google Gemini API (Phase 7, optional) | Online AI for Auto-write, with the user's own free key |
 
 ---
 
@@ -186,9 +190,36 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 
 **Working when:** the video plays with the voice, boxes and subtitles matching each step.
 
-### Phase 6: Portable version
+### Phase 6: Record my voice while recording
+- On the start screen, a **"Record my voice"** on/off switch, a **microphone** list, and a **level meter** that moves when you speak, so you can check the mic before you start.
+- The same FFmpeg run that records the screen also records the mic, so the voice and video are always in sync. The voice is saved in the project folder as `my_voice.wav` (a relative path, as always).
+- A per-project choice, saved in project.json as `"voice_source": "mine"` or `"ai"`. Older project.json files without it count as `"ai"`.
+  - **Use my recorded voice**: the video export uses your own voice, cut to each step's start and end time. No freeze-to-fit is needed, because you spoke while you clicked.
+  - **Use AI voice (Windows)**: works exactly as in Phase 5.
+- **Speech-to-text (optional, free, offline):** whisper.cpp turns your voice into text with timings (`transcript.json`). It's used for subtitles that match what you actually said, and by Auto-write in Phase 7.
+  - It needs a one-time download of a speech model (about 75 to 150 MB). The app explains this in plain words and asks before downloading. Without it, recording your voice still works, and subtitles use the step's voice text instead.
+- If no microphone is found, or Windows blocks it, a plain message says what to do (for example: "Windows is blocking the microphone. Open Settings → Privacy → Microphone and turn on access for desktop apps.").
+
+**Working when:** you record the test flow while talking, and the exported video plays your own voice in sync with the clicks. Switching to "Use AI voice" and exporting again gives the Windows voice instead.
+
+### Phase 7: AI auto-write
+- An **"Auto-write steps"** button next to Quick steps. It fills in titles, instructions and voice text, with the **same result as `/process-demo`**: it merges double-clicks and accidental clicks, and writes beginner-friendly text. It works on any PC, with no Claude Code.
+- A **Settings** screen with an **"AI provider"** choice:
+  - **Google Gemini (online):** the user pastes their **own free API key**, from Google AI Studio. **No key is ever bundled in the app.** The key is stored encrypted for that Windows user (Electron safeStorage), and never in the project folder, so zipping a project never shares it.
+  - **Ollama (local, offline):** uses Ollama installed on the PC, with a vision model that can read screenshots. The app checks that Ollama is running and explains in plain words how to install it and download a model (a large, one-time download).
+  - **None:** the default. The app works exactly as before.
+- If you recorded your voice (Phase 6), Auto-write also uses what you said (`transcript.json`) to write better steps.
+- **Privacy note:** before the first time screenshots are sent online (Gemini), the app shows a clear note, saying what is sent (the screenshots, the click list and your transcript), and that Google's free tier may use it to improve its products. Don't use it for screens with private data. You must click **"I understand, send"**; Cancel sends nothing. Ollama sends nothing off the PC.
+- The AI's answer is checked with the same validation as project.json (relative paths only, unique ids, valid boxes and times) before it's saved.
+- **Fallback:** if no AI is set up, or the AI fails or times out (wrong key, no internet, Ollama not running, a bad answer), the app makes **Quick steps** instead and shows a plain message, for example: "Auto-write didn't work (Ollama isn't running). Quick steps were made instead, so you can type the text yourself."
+- No paid services: only Gemini's free tier, with the user's own key, or local Ollama.
+
+**Working when:** Auto-write turns the test flow into sensible steps (the double-click becomes one step) with both Gemini and Ollama; with no AI set up, or a wrong key, you get Quick steps and a clear message.
+
+### Phase 8: Portable version
 - `DemoTrainer-portable.zip`: a folder containing `DemoTrainer.exe`, with FFmpeg inside. No installation and no admin rights; unzip, then double-click.
-- `README-for-colleagues.txt` inside the zip.
+- whisper.cpp and a small speech model inside the zip, so colleagues need no download for speech-to-text.
+- `README-for-colleagues.txt` inside the zip, including how to set up Auto-write (their own Gemini key, or Ollama), if they want it.
 - A desktop shortcut for you.
 
 **Working when:** the whole test flow works on a PC, or a fresh Windows user account, that has no Node, Git, FFmpeg or Claude Code.
@@ -205,7 +236,8 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 4. Double-click a word in Notepad. With `/process-demo` this should become **one** step.
 5. Close Notepad, then click **Stop**.
 6. **From Phase 3 on:** move the project folder to another place (for example, the Desktop), use **Open project**, and check that everything still loads.
-7. **In Phase 6:** repeat the flow with the portable version in a fresh Windows user account where FFmpeg isn't installed and Node isn't available.
+7. **From Phase 6 on:** talk while you record, so your voice is recorded too.
+8. **In Phase 8:** repeat the flow with the portable version in a fresh Windows user account where FFmpeg isn't installed and Node isn't available.
 
 ---
 
