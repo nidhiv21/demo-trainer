@@ -11,6 +11,10 @@ import {
   splitCaption,
   VOICE_BREATH,
   BOX_AFTER_CLICK,
+  BOX_BEFORE_CLICK_MY_VOICE,
+  buildMyVoiceTimeline,
+  MY_VOICE_ID,
+  stepTextCues,
   type TimelineStep
 } from './videoTimeline'
 
@@ -54,23 +58,27 @@ describe('buildTimeline', () => {
   it('turns the box off half a second after the click', () => {
     // Click at 2 s, so the piece starts at 1.9 s; voice 1 s.
     const t = buildTimeline([step('a', 2, 6)], new Map([['a', 1]]), 6)
-    const a = t.pieces.find((p) => p.stepId === 'a')!
-    // Freeze (1 + breath), then 0.1 s to the click, then 0.5 s more.
-    expect(a.boxUntil).toBeCloseTo(1 + VOICE_BREATH + 0.1 + BOX_AFTER_CLICK)
-    expect(buildVideoFilter(t, { width: 1920, height: 1080 }, false)).toContain(`enable='lt(t,${a.boxUntil.toFixed(3)})'`)
+    const a = t.boxes.find((b) => b.stepId === 'a')!
+    // On from the start of the freeze (1.9 s); off after the freeze (1 + breath), 0.1 s to the click, then 0.5 s more.
+    expect(a.from).toBeCloseTo(1.9)
+    expect(a.to).toBeCloseTo(1.9 + 1 + VOICE_BREATH + 0.1 + BOX_AFTER_CLICK)
+    expect(buildVideoFilter(t, { width: 1920, height: 1080 }, false)).toContain(
+      `enable='gte(t,${a.from.toFixed(3)})*lt(t,${a.to.toFixed(3)})'`
+    )
   })
 
   it('never keeps the box past the end of a short step', () => {
     const t = buildTimeline([step('a', 2, 2.2), step('b', 2.2, 6)], new Map(), 6)
-    const a = t.pieces.find((p) => p.stepId === 'a')!
-    expect(a.boxUntil).toBeCloseTo(a.srcEnd - a.srcStart)
+    const piece = t.pieces.find((p) => p.stepId === 'a')!
+    const show = t.boxes.find((b) => b.stepId === 'a')!
+    expect(show.to - show.from).toBeCloseTo(piece.srcEnd - piece.srcStart)
   })
 
   it('plays a step without a voice straight through, with its box', () => {
     const t = buildTimeline([step('a', 2, 6, '')], new Map(), 6)
     const a = t.pieces.find((p) => p.stepId === 'a')!
     expect(a.freeze).toBe(0)
-    expect(a.box).toEqual(box)
+    expect(t.boxes.find((b) => b.stepId === 'a')!.box).toEqual(box)
     expect(t.duration).toBe(6)
   })
 
@@ -99,6 +107,32 @@ describe('buildTimeline', () => {
   it('makes subtitles only for steps that have a voice', () => {
     const t = buildTimeline([step('a', 0, 3, 'Click File.'), step('b', 3, 6, '')], new Map([['a', 1.5]]), 6)
     expect(t.cues).toEqual([{ start: 0, end: 1.5, text: 'Click File.' }])
+  })
+})
+
+describe('buildMyVoiceTimeline', () => {
+  it('plays the recording and your voice straight through, with no freezes', () => {
+    const t = buildMyVoiceTimeline([step('a', 2, 6), step('b', 6, 10)], 12, [])
+    expect(t.pieces).toEqual([{ srcStart: 0, srcEnd: 12, freeze: 0, stepId: null, outStart: 0 }])
+    expect(t.voices).toEqual([{ stepId: MY_VOICE_ID, at: 0, duration: 12 }])
+    expect(t.duration).toBe(12)
+  })
+
+  it('shows each box from shortly before its click until half a second after', () => {
+    const t = buildMyVoiceTimeline([step('a', 2, 6), step('b', 6, 10)], 12, [])
+    expect(t.boxes.map((b) => [b.stepId, b.from, b.to])).toEqual([
+      ['a', 2 - BOX_BEFORE_CLICK_MY_VOICE, 2 + BOX_AFTER_CLICK],
+      ['b', 6 - BOX_BEFORE_CLICK_MY_VOICE, 6 + BOX_AFTER_CLICK]
+    ])
+  })
+
+  it('never shows two boxes at once when clicks are close together', () => {
+    const t = buildMyVoiceTimeline([step('a', 2, 2.8), step('b', 2.8, 10)], 12, [])
+    expect(t.boxes[1].from).toBeCloseTo(t.boxes[0].to)
+  })
+
+  it('makes subtitles from the step text, from each click to the next step', () => {
+    expect(stepTextCues([step('a', 2, 6, 'Click File.'), step('b', 6, 10, '')], 12)).toEqual([{ start: 2, end: 6, text: 'Click File.' }])
   })
 })
 

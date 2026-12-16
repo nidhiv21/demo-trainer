@@ -45,6 +45,8 @@ export interface EventsFile {
   video_size: { width: number; height: number }
   duration: number
   screenshot_offset: number
+  /** Relative path to your recorded voice ("my_voice.wav"), lined up with the video. Only when "Record my voice" was on. */
+  my_voice?: string
   clicks: ClickEvent[]
 }
 

@@ -13,6 +13,9 @@ Thumbs.db
 # Bundled FFmpeg binaries (downloaded at build time, too large for git)
 resources/ffmpeg/
 
+# Bundled speech-to-text model (downloaded once, too large for git; see PLAN.md)
+resources/whisper/
+
 # Test demo projects recorded during development
 test-projects/
 

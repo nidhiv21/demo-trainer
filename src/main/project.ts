@@ -13,6 +13,7 @@ import {
   validateProject,
   type ProjectFile
 } from '@shared/project'
+import { MY_VOICE_FILE } from '@shared/microphone'
 import { log, logFilePath } from './log'
 import { projectsRoot } from './recorder'
 
@@ -221,7 +222,13 @@ function describeLoaded(folder: string, project: ProjectFile, warnings: string[]
   if (!existsSync(join(folder, ...project.video.split('/')))) {
     allWarnings.push(`The video (${project.video}) is missing from the project folder. Check that the whole project folder was copied or unzipped.`)
   }
-  return { folder, assetBase: assetBase(folder), project, warnings: allWarnings, missingScreenshots }
+  const hasMyVoice = existsSync(join(folder, MY_VOICE_FILE))
+  if (project.voice_source === 'mine' && !hasMyVoice) {
+    allWarnings.push(
+      'This project is set to use your recorded voice, but my_voice.wav is missing from the project folder. Choose "Use AI voice (Windows)", or copy the whole project folder again.'
+    )
+  }
+  return { folder, assetBase: assetBase(folder), project, warnings: allWarnings, missingScreenshots, hasMyVoice }
 }
 
 /** Saves the edited steps. The project is checked again first, so a bad file is never written. */

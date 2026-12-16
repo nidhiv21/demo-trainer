@@ -10,6 +10,7 @@ const project: ProjectFile = {
   schema_version: 1,
   title: 'How to save a file in Notepad',
   video: 'recording.mp4',
+  voice_source: 'ai',
   steps: [
     {
       id: 'step-aaaa',

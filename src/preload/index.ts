@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type DemoTrainerApi, type ExportProgress, type RecorderState } from '@shared/api'
+import { IPC, type DemoTrainerApi, type ExportProgress, type MicLevel, type RecorderState } from '@shared/api'
 
 const api: DemoTrainerApi = {
   checkFfmpeg: () => ipcRenderer.invoke(IPC.checkFfmpeg),
@@ -23,6 +23,19 @@ const api: DemoTrainerApi = {
   },
   openExport: (folder, what) => ipcRenderer.invoke(IPC.openExport, folder, what),
   playVoice: (folder, stepId, narration) => ipcRenderer.invoke(IPC.playVoice, folder, stepId, narration),
+  playMyVoice: (folder, start, end) => ipcRenderer.invoke(IPC.playMyVoice, folder, start, end),
+  getVoiceSettings: () => ipcRenderer.invoke(IPC.getVoiceSettings),
+  setVoiceSettings: (settings) => ipcRenderer.invoke(IPC.setVoiceSettings, settings),
+  listMicrophones: () => ipcRenderer.invoke(IPC.listMicrophones),
+  startMicMeter: (microphone) => ipcRenderer.send(IPC.startMicMeter, microphone),
+  stopMicMeter: () => ipcRenderer.send(IPC.stopMicMeter),
+  onMicLevel: (callback) => {
+    const listener = (_e: IpcRendererEvent, level: MicLevel): void => callback(level)
+    ipcRenderer.on(IPC.micLevel, listener)
+    return () => ipcRenderer.removeListener(IPC.micLevel, listener)
+  },
+  getSpeechStatus: () => ipcRenderer.invoke(IPC.getSpeechStatus),
+  chooseSpeechModel: () => ipcRenderer.invoke(IPC.chooseSpeechModel),
   onRecorderState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: RecorderState): void => callback(state)
     ipcRenderer.on(IPC.recorderState, listener)

@@ -1,14 +1,29 @@
 // Video export: rebuilds exports/training.mp4 and exports/training.srt from the
 // saved project.json, the recording and each step's Windows voice.
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Size } from '@shared/exportLayout'
-import type { ProjectFile } from '@shared/project'
+import { MY_VOICE_FILE } from '@shared/microphone'
+import { parseJsonText, type ProjectFile } from '@shared/project'
+import { checkTranscript, TRANSCRIPT_FILE, transcriptCues } from '@shared/transcript'
 import { parseFfmpegDuration } from '@shared/recording'
-import { buildSrt, buildTimeline, buildVideoFilter, filterScriptArgs, parseProgressSeconds, parseVideoSize, SRT_FILE } from '@shared/videoTimeline'
+import {
+  buildMyVoiceTimeline,
+  buildSrt,
+  buildTimeline,
+  buildVideoFilter,
+  filterScriptArgs,
+  parseProgressSeconds,
+  parseVideoSize,
+  SRT_FILE,
+  stepTextCues,
+  type Cue,
+  type Timeline
+} from '@shared/videoTimeline'
 import { findFfmpeg } from './ffmpeg'
 import { log } from './log'
+import { transcribe } from './speech'
 import { ensureVoices } from './voice'
 
 export const VIDEO_FILE = 'training.mp4'
@@ -65,6 +80,69 @@ function plainWriteError(err: unknown, name: string): string {
   return `${name} could not be saved. Check that the project folder still exists and isn't read-only, then click Export again.`
 }
 
+type Plan = { ok: true; timeline: Timeline; voiceFiles: string[] } | { ok: false; message: string }
+
+/** "Use AI voice (Windows)": one Windows voice per step, frozen on the frame before each click while it plays. */
+async function planWithWindowsVoice(
+  folder: string,
+  project: ProjectFile,
+  duration: number,
+  warnings: string[],
+  onProgress: VideoProgress
+): Promise<Plan> {
+  // A voice for every step that has voice text (only new or changed ones are made).
+  onProgress('voices', 0)
+  const voiced = await ensureVoices(folder, project.steps)
+  if (!voiced.ok) return { ok: false, message: voiced.message }
+  const durations = new Map([...voiced.voices].map(([id, v]) => [id, v.duration]))
+  const timeline = buildTimeline(project.steps, durations, duration)
+  const silent = project.steps.filter((s) => !durations.has(s.id)).length
+  if (silent > 0) {
+    warnings.push(`${silent} ${silent === 1 ? 'step has' : 'steps have'} no voice text, so the video is silent there and has no subtitles for ${silent === 1 ? 'it' : 'them'}.`)
+  }
+  const voiceFiles = timeline.voices.map((v) => join(folder, ...voiced.voices.get(v.stepId)!.file.split('/')))
+  return { ok: true, timeline, voiceFiles }
+}
+
+/**
+ * "Use my recorded voice": the recording and my_voice.wav play straight through together.
+ * Subtitles come from what you said (transcript.json, made now if it's missing and
+ * speech-to-text is set up), or else from each step's voice text.
+ */
+async function planWithMyVoice(folder: string, project: ProjectFile, duration: number, warnings: string[], onProgress: VideoProgress): Promise<Plan> {
+  const voicePath = join(folder, MY_VOICE_FILE)
+  if (!existsSync(voicePath)) {
+    return {
+      ok: false,
+      message:
+        'This project is set to use your recorded voice, but my_voice.wav is missing from the project folder. Choose "Use AI voice (Windows)" at the top of the steps, Save, and export again. Or copy the whole project folder again.'
+    }
+  }
+  onProgress('voices', 0)
+  const transcriptPath = join(folder, TRANSCRIPT_FILE)
+  if (!existsSync(transcriptPath)) {
+    const made = await transcribe(folder, MY_VOICE_FILE)
+    if (!made.ok) log(`Video export: no transcript (${made.message})`)
+  }
+  let cues: Cue[] | null = null
+  if (existsSync(transcriptPath)) {
+    try {
+      const parsed = parseJsonText(readFileSync(transcriptPath, 'utf8'))
+      const transcript = parsed.ok ? checkTranscript(parsed.value) : null
+      if (transcript) cues = transcriptCues(transcript.segments, duration)
+      else log(`Video export: ${transcriptPath} could not be used`)
+    } catch (err) {
+      log(`Video export: could not read ${transcriptPath}`, err)
+    }
+  }
+  if (cues === null) {
+    cues = stepTextCues(project.steps, duration)
+    warnings.push("The subtitles were made from each step's voice text, because your voice couldn't be turned into text on this PC.")
+  }
+  onProgress('voices', 1)
+  return { ok: true, timeline: buildMyVoiceTimeline(project.steps, duration, cues), voiceFiles: [voicePath] }
+}
+
 export async function exportVideo(folder: string, outDir: string, project: ProjectFile, onProgress: VideoProgress): Promise<VideoExportResult> {
   const ffmpeg = await findFfmpeg()
   if (!ffmpeg.ok) return { ok: false, message: ffmpeg.message }
@@ -78,21 +156,16 @@ export async function exportVideo(folder: string, outDir: string, project: Proje
     return { ok: false, message: `The recording (${project.video}) could not be read. It may be damaged. Record the demo again, or copy the project folder again.` }
   }
 
-  // 1. A voice for every step that has voice text (only new or changed ones are made).
-  onProgress('voices', 0)
-  const voiced = await ensureVoices(folder, project.steps)
-  if (!voiced.ok) return { ok: false, message: voiced.message }
-  const durations = new Map([...voiced.voices].map(([id, v]) => [id, v.duration]))
-
-  // 2. Plan the new video and write the subtitles.
-  const timeline = buildTimeline(project.steps, durations, info.duration)
+  // 1 and 2. The voice and the plan for the new video.
+  const warnings: string[] = []
+  const planned =
+    project.voice_source === 'mine'
+      ? await planWithMyVoice(folder, project, info.duration, warnings, onProgress)
+      : await planWithWindowsVoice(folder, project, info.duration, warnings, onProgress)
+  if (!planned.ok) return planned
+  const { timeline, voiceFiles } = planned
   if (timeline.pieces.length === 0 || timeline.duration <= 0) {
     return { ok: false, message: 'The recording is too short to make a video from. Record the demo again.' }
-  }
-  const warnings: string[] = []
-  const silent = project.steps.filter((s) => !durations.has(s.id)).length
-  if (silent > 0) {
-    warnings.push(`${silent} ${silent === 1 ? 'step has' : 'steps have'} no voice text, so the video is silent there and has no subtitles for ${silent === 1 ? 'it' : 'them'}.`)
   }
 
   const srtPath = join(outDir, SRT_FILE)
@@ -111,7 +184,6 @@ export async function exportVideo(folder: string, outDir: string, project: Proje
   const filterPath = join(outDir, FILTER_FILE)
   const tempVideo = join(outDir, TEMP_VIDEO)
   writeFileSync(filterPath, buildVideoFilter(timeline, info.size, timeline.cues.length > 0), 'utf8')
-  const voiceFiles = timeline.voices.map((v) => join(folder, ...voiced.voices.get(v.stepId)!.file.split('/')))
   const args = [
     '-hide_banner',
     '-y',

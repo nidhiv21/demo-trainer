@@ -15,6 +15,13 @@ export const VOICE_BREATH = 0.4
 export const PRE_CLICK = SCREENSHOT_OFFSET_SECONDS
 /** How long the red box stays on after the click plays, in seconds, so viewers see the click land in it. */
 export const BOX_AFTER_CLICK = 0.5
+/**
+ * With your own voice there is no freeze, so the box shows up this long before the click
+ * (but never before the previous step's box has gone), so viewers can see where you will click.
+ */
+export const BOX_BEFORE_CLICK_MY_VOICE = 1.5
+/** The id used for the single "voice" of a project that uses your own recorded voice. */
+export const MY_VOICE_ID = 'my-voice'
 /** The shortest piece of the recording we cut, so a frozen frame always has a frame to copy. */
 export const MIN_PIECE = 0.1
 /** Highlight colour in the video, the same red as in the Word and PowerPoint exports. */
@@ -30,16 +37,17 @@ export interface Piece {
   srcEnd: number
   /** Seconds to hold the first frame (the moment before the click) while the voice plays. */
   freeze: number
-  /** The highlight box to draw, or null between steps. */
-  box: HighlightBox | null
-  /**
-   * Seconds from the start of this piece (in the new video) when the box disappears:
-   * half a second after the click. Only used when `box` is set.
-   */
-  boxUntil: number
   stepId: string | null
   /** Where the piece starts in the new video. */
   outStart: number
+}
+
+/** When a step's red box is on screen, in seconds of the new video. */
+export interface BoxShow {
+  stepId: string
+  box: HighlightBox
+  from: number
+  to: number
 }
 
 export interface VoicePlacement {
@@ -57,6 +65,7 @@ export interface Cue {
 
 export interface Timeline {
   pieces: Piece[]
+  boxes: BoxShow[]
   voices: VoicePlacement[]
   cues: Cue[]
   /** Length of the new video, in seconds. */
@@ -84,13 +93,14 @@ export function buildTimeline(steps: TimelineStep[], voiceDurations: Map<string,
   // Where each step's piece begins: just before its click, so the frozen frame shows the screen before the click.
   const cuts = sorted.map((s) => Math.max(0, s.start_time - PRE_CLICK))
   const pieces: Piece[] = []
+  const boxes: BoxShow[] = []
   const voices: VoicePlacement[] = []
   const cues: Cue[] = []
   let cursor = 0 // seconds in the recording
   let out = 0 // seconds in the new video
 
-  const add = (srcStart: number, srcEnd: number, freeze: number, box: HighlightBox | null, stepId: string | null, boxUntil = 0): void => {
-    pieces.push({ srcStart: r3(srcStart), srcEnd: r3(srcEnd), freeze: r3(freeze), box, boxUntil: r3(boxUntil), stepId, outStart: r3(out) })
+  const add = (srcStart: number, srcEnd: number, freeze: number, stepId: string | null): void => {
+    pieces.push({ srcStart: r3(srcStart), srcEnd: r3(srcEnd), freeze: r3(freeze), stepId, outStart: r3(out) })
     out += freeze + (srcEnd - srcStart)
   }
 
@@ -101,7 +111,7 @@ export function buildTimeline(steps: TimelineStep[], voiceDurations: Map<string,
     const nextCut = i + 1 < sorted.length ? cuts[i + 1] : total
     const end = clamp(Math.min(step.end_time, nextCut), start, total)
     // Play the gap before this step, if any, without a box.
-    if (start - cursor >= 0.001) add(cursor, start, 0, null, null)
+    if (start - cursor >= 0.001) add(cursor, start, 0, null)
     // A very short step still needs a frame to freeze on: borrow a moment from before it.
     if (end - start < MIN_PIECE) start = Math.max(0, end - MIN_PIECE)
     if (end - start < 0.001) return
@@ -113,15 +123,56 @@ export function buildTimeline(steps: TimelineStep[], voiceDurations: Map<string,
     // The click, counted from the start of this piece: after the freeze, and a moment into the piece.
     const clickAt = freeze + clamp(step.start_time, start, end) - start
     const boxUntil = Math.min(freeze + (end - start), clickAt + BOX_AFTER_CLICK)
-    add(start, end, freeze, step.highlight_box, step.id, boxUntil)
+    add(start, end, freeze, step.id)
+    boxes.push({ stepId: step.id, box: step.highlight_box, from: r3(stepOut), to: r3(stepOut + boxUntil) })
     if (voice > 0) {
       voices.push({ stepId: step.id, at: r3(stepOut), duration: r3(voice) })
       cues.push(...captionCues(step.narration_text, stepOut, voice))
     }
     cursor = end
   })
-  if (total - cursor >= 0.001) add(cursor, total, 0, null, null)
-  return { pieces, voices, cues, duration: r3(out) }
+  if (total - cursor >= 0.001) add(cursor, total, 0, null)
+  return { pieces, boxes, voices, cues, duration: r3(out) }
+}
+
+/**
+ * Plans the video for a project that uses your own recorded voice (my_voice.wav, lined up
+ * with the recording). Nothing is frozen or cut: you spoke while you clicked, so the
+ * recording and your voice play straight through, together.
+ * Each step's red box shows from shortly before its click until half a second after it.
+ * `cues` are the subtitles: from speech-to-text, or else from the steps' voice text.
+ */
+export function buildMyVoiceTimeline(steps: TimelineStep[], videoDuration: number, cues: Cue[]): Timeline {
+  const total = r3(Math.max(0, videoDuration))
+  const sorted = [...steps].sort((a, b) => a.start_time - b.start_time)
+  const boxes: BoxShow[] = []
+  let previousTo = 0
+  for (const step of sorted) {
+    const click = clamp(step.start_time, 0, total)
+    const from = Math.max(previousTo, click - BOX_BEFORE_CLICK_MY_VOICE)
+    const to = Math.min(total, click + BOX_AFTER_CLICK)
+    if (to - from < 0.05) continue
+    boxes.push({ stepId: step.id, box: step.highlight_box, from: r3(from), to: r3(to) })
+    previousTo = to
+  }
+  return {
+    pieces: total > 0 ? [{ srcStart: 0, srcEnd: total, freeze: 0, stepId: null, outStart: 0 }] : [],
+    boxes,
+    voices: total > 0 ? [{ stepId: MY_VOICE_ID, at: 0, duration: total }] : [],
+    cues,
+    duration: total
+  }
+}
+
+/** Subtitles from each step's voice text, shown from its click to the next step (used when there is no speech-to-text). */
+export function stepTextCues(steps: TimelineStep[], videoDuration: number): Cue[] {
+  const cues: Cue[] = []
+  for (const step of [...steps].sort((a, b) => a.start_time - b.start_time)) {
+    const start = clamp(step.start_time, 0, videoDuration)
+    const end = clamp(step.end_time, start, videoDuration)
+    cues.push(...captionCues(step.narration_text, start, end - start))
+  }
+  return cues
 }
 
 /**
@@ -187,7 +238,7 @@ function boxInFrame(box: HighlightBox, frame: Size): HighlightBox {
 
 /**
  * The FFmpeg filter graph. Inputs are: 0 = the recording, 1 = silence,
- * 2 onwards = the voice files in the order of `timeline.voices`.
+ * 2 onwards = the voice files in the order of `timeline.voices` (for your own voice, just my_voice.wav).
  * Outputs are [vout] and [aout]. Subtitles are read from `srtFile` in FFmpeg's working folder.
  */
 export function buildVideoFilter(timeline: Timeline, frame: Size, burnSubtitles: boolean, srtFile = SRT_FILE): string {
@@ -199,14 +250,14 @@ export function buildVideoFilter(timeline: Timeline, frame: Size, burnSubtitles:
   timeline.pieces.forEach((p, i) => {
     let chain = `[v${i}]trim=start=${f3(p.srcStart)}:end=${f3(p.srcEnd)},setpts=PTS-STARTPTS`
     if (p.freeze > 0) chain += `,tpad=start_mode=clone:start_duration=${f3(p.freeze)}`
-    if (p.box) {
-      const b = boxInFrame(p.box, frame)
-      // "enable" switches the box off half a second after the click (time counts from the piece's start).
-      chain += `,drawbox=x=${b.x}:y=${b.y}:w=${b.w}:h=${b.h}:color=${VIDEO_HIGHLIGHT_COLOR}@1.0:t=${t}:enable='lt(t,${f3(p.boxUntil)})'`
-    }
     parts.push(`${chain},setsar=1[p${i}]`)
   })
   let video = `${timeline.pieces.map((_, i) => `[p${i}]`).join('')}concat=n=${n}:v=1:a=0,fps=${VIDEO_FPS},format=yuv420p`
+  // Each red box is drawn only while it should be on screen ("enable", in seconds of the new video).
+  for (const show of timeline.boxes) {
+    const b = boxInFrame(show.box, frame)
+    video += `,drawbox=x=${b.x}:y=${b.y}:w=${b.w}:h=${b.h}:color=${VIDEO_HIGHLIGHT_COLOR}@1.0:t=${t}:enable='gte(t,${f3(show.from)})*lt(t,${f3(show.to)})'`
+  }
   if (burnSubtitles) {
     video += `,subtitles=filename=${srtFile}:force_style='FontName=Arial,FontSize=15,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=2,Shadow=0,MarginV=16'`
   }

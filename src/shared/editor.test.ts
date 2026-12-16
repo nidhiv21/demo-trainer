@@ -20,6 +20,7 @@ const project: ProjectFile = {
   schema_version: 1,
   title: 'Demo',
   video: 'recording.mp4',
+  voice_source: 'ai',
   steps: [step('step-a'), step('step-b'), step('step-c')]
 }
 const ids = (p: ProjectFile): string[] => p.steps.map((s) => s.id)

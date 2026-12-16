@@ -132,3 +132,33 @@ button:disabled { cursor: not-allowed; }
 .panel-buttons.wrap { flex-wrap: wrap; }
 .voice-play { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .voice-error { color: #b91c1c; font-size: 14px; }
+
+/* Record my voice (Phase 6) */
+.voice-panel { margin-bottom: 20px; padding: 14px 16px; border-radius: 10px; background: white; border: 1px solid #d1d5db; display: flex; flex-direction: column; gap: 10px; font-size: 15px; }
+.voice-panel.on { border-color: #2563eb; }
+.switch-row { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.switch-row input { position: absolute; opacity: 0; width: 0; height: 0; }
+.switch { flex-shrink: 0; width: 46px; height: 26px; border-radius: 999px; background: #d1d5db; position: relative; transition: background 0.15s; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: white; transition: left 0.15s; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.switch-row input:checked + .switch { background: #2563eb; }
+.switch-row input:checked + .switch::after { left: 23px; }
+.switch-row input:focus-visible + .switch { outline: 2px solid #93c5fd; }
+.switch-row input:disabled + .switch { opacity: 0.5; }
+.voice-details { display: flex; flex-direction: column; gap: 10px; padding-left: 58px; }
+.mic-row { display: flex; align-items: center; gap: 10px; }
+.mic-row select { flex: 1; min-width: 0; font-family: inherit; font-size: 15px; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; }
+.meter-row { display: flex; align-items: center; gap: 12px; }
+.meter { flex: 0 0 260px; height: 14px; border-radius: 7px; background: #e5e7eb; overflow: hidden; }
+.meter-fill { height: 100%; background: #16a34a; transition: width 0.08s linear; }
+.meter-fill.loud { background: #dc2626; }
+.voice-problem { color: #b91c1c; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.speech-line { color: #4b5563; font-size: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.speech-line.ok { color: #15803d; }
+
+.voice-choice { margin: 14px 0 0; padding: 10px 14px 14px; border: 1px solid #d1d5db; border-radius: 10px; background: white; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.voice-choice legend { font-weight: 600; font-size: 14px; color: #4b5563; padding: 0 4px; }
+.voice-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 2px solid #e5e7eb; border-radius: 8px; cursor: pointer; font-size: 15px; }
+.voice-option > span { display: flex; flex-direction: column; gap: 2px; }
+.voice-option input { margin-top: 4px; }
+.voice-option.chosen { border-color: #2563eb; background: #eff6ff; }
+.voice-option.unavailable { cursor: not-allowed; opacity: 0.6; }

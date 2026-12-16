@@ -147,7 +147,7 @@ Every error message says what went wrong **and what to do next**, for example:
 | docx | Word export |
 | Windows built-in voice (System.Speech) | Narration |
 | electron-builder | Building the portable zip |
-| whisper.cpp (Phase 6, optional) | Offline speech-to-text of your recorded voice |
+| whisper.cpp, built into FFmpeg's `whisper` filter (Phase 6, optional) | Offline speech-to-text of your recorded voice |
 | Ollama (Phase 7, optional) | Local, offline AI for Auto-write |
 | Google Gemini API (Phase 7, optional) | Online AI for Auto-write, with the user's own free key |
 
@@ -197,7 +197,9 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
   - **Use my recorded voice**: the video export uses your own voice, cut to each step's start and end time. No freeze-to-fit is needed, because you spoke while you clicked.
   - **Use AI voice (Windows)**: works exactly as in Phase 5.
 - **Speech-to-text (optional, free, offline):** whisper.cpp turns your voice into text with timings (`transcript.json`). It's used for subtitles that match what you actually said, and by Auto-write in Phase 7.
-  - It needs a one-time download of a speech model (about 75 to 150 MB). The app explains this in plain words and asks before downloading. Without it, recording your voice still works, and subtitles use the step's voice text instead.
+  - whisper.cpp comes **built into FFmpeg** (its `whisper` filter, in the "full" FFmpeg builds), so there is no separate program.
+  - It needs a speech model file, `ggml-base.en.bin` (148 MB). **The app never downloads it** (CLAUDE.md allows no internet calls except Gemini). It looks for the model in this order: the copy bundled with the app (`resources/whisper/`), then a file the user picked with **"Choose speech model file"**. See "The speech model file" in section 4.
+  - Without it (or with an FFmpeg that has no `whisper` filter), recording your voice still works, and subtitles use the step's voice text instead.
 - If no microphone is found, or Windows blocks it, a plain message says what to do (for example: "Windows is blocking the microphone. Open Settings → Privacy → Microphone and turn on access for desktop apps.").
 
 **Working when:** you record the test flow while talking, and the exported video plays your own voice in sync with the clicks. Switching to "Use AI voice" and exporting again gives the Windows voice instead.
@@ -218,7 +220,7 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 
 ### Phase 8: Portable version
 - `DemoTrainer-portable.zip`: a folder containing `DemoTrainer.exe`, with FFmpeg inside. No installation and no admin rights; unzip, then double-click.
-- whisper.cpp and a small speech model inside the zip, so colleagues need no download for speech-to-text.
+- The speech model (`resources/whisper/ggml-base.en.bin`) inside the zip, so colleagues need no download for speech-to-text. The bundled FFmpeg must be a "full" build that has the `whisper` filter.
 - `README-for-colleagues.txt` inside the zip, including how to set up Auto-write (their own Gemini key, or Ollama), if they want it.
 - A desktop shortcut for you.
 
@@ -246,6 +248,25 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 - **On your PC: nothing new.** Node, Git, FFmpeg and Claude Code are already installed.
 - **On colleagues' PCs: nothing at all.** They only need the portable zip.
 - If `npm install` ever asks for extra tools, Claude will explain each click in plain language.
+
+### The speech model file (Phase 6)
+Speech-to-text needs one model file. It is **not in git** (it's 148 MB; `resources/whisper/` is in `.gitignore`), so after a fresh clone you get it again once, by hand:
+
+| | |
+|---|---|
+| File | `ggml-base.en.bin` (English, "base" size) |
+| Size | 147,964,211 bytes |
+| SHA-256 | `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002` |
+| From | https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin (the official whisper.cpp models, MIT licence) |
+| Put it in | `resources\whisper\ggml-base.en.bin` in this project folder |
+| Downloaded | 16 Dec 2026 |
+
+To get it again:
+1. Open the link above in a browser; the download starts by itself.
+2. Move the file into `resources\whisper\` (create the folder if needed).
+3. Optional check, in PowerShell inside this folder: `Get-FileHash resources\whisper\ggml-base.en.bin`. The hash must match the SHA-256 above.
+
+The same file is used by the app during development and is bundled into the portable zip in Phase 8, so it is only downloaded once.
 
 ---
 

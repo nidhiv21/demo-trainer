@@ -12,7 +12,7 @@ import {
   type BoxHandle,
   type TextField
 } from '@shared/editor'
-import { TEXT_HINTS, type HighlightBox, type ProjectFile, type Step } from '@shared/project'
+import { TEXT_HINTS, type HighlightBox, type ProjectFile, type Step, type VoiceSource } from '@shared/project'
 import { formatClock } from '@shared/recording'
 import { withTimeLimit } from '@shared/timeLimit'
 
@@ -253,6 +253,12 @@ export function StepEditor({
         red highlight box. Click <strong>Save</strong> when you're done.
       </p>
 
+      <VoiceChoice
+        value={project.voice_source}
+        hasMyVoice={loaded.hasMyVoice}
+        onChange={(voice_source) => change({ ...project, voice_source })}
+      />
+
       {warnings.length > 0 && (
         <div className="panel warning">
           {warnings.map((w) => (
@@ -347,7 +353,7 @@ export function StepEditor({
                   multiline
                   onChange={(f, v) => change(setStepText(project, step.id, f, v))}
                 />
-                <VoicePlayButton folder={folder} step={step} />
+                <VoicePlayButton folder={folder} step={step} mine={project.voice_source === 'mine' && loaded.hasMyVoice} />
                 <div className="step-actions">
                   {confirmDelete === step.id ? (
                     <>
@@ -460,7 +466,7 @@ function ExportPanel({
         part === 'documents'
           ? 'Making the Word guide and PowerPoint slides…'
           : part === 'voices'
-            ? 'Making the Windows voice for each step…'
+            ? 'Preparing the voice and subtitles…'
             : `Making the training video… ${Math.round(fraction * 100)}%`
       return (
         <div className="panel">
@@ -541,12 +547,47 @@ const VOICE_TIME_LIMIT_MS = 60000
 let currentAudio: { audio: HTMLAudioElement; url: string; stop: () => void } | null = null
 
 /** Plays the step's Windows voice. The voice is made again first if the text has changed. */
-function VoicePlayButton({ folder, step }: { folder: string; step: Step }): React.JSX.Element {
+/** Which voice the training video uses. Saved in project.json as voice_source. */
+function VoiceChoice({
+  value,
+  hasMyVoice,
+  onChange
+}: {
+  value: VoiceSource
+  hasMyVoice: boolean
+  onChange: (value: VoiceSource) => void
+}): React.JSX.Element {
+  return (
+    <fieldset className="voice-choice">
+      <legend>Voice in the training video</legend>
+      <label className={`voice-option${value === 'mine' ? ' chosen' : ''}${hasMyVoice ? '' : ' unavailable'}`}>
+        <input type="radio" name="voice-source" checked={value === 'mine'} disabled={!hasMyVoice} onChange={() => onChange('mine')} />
+        <span>
+          <strong>🎙 Use my recorded voice</strong>
+          <span className="muted-text">
+            {hasMyVoice
+              ? 'What you said while recording, in step with your clicks. The video is not paused.'
+              : 'This demo was recorded without your voice. Turn on "Record my voice" on the start screen next time.'}
+          </span>
+        </span>
+      </label>
+      <label className={`voice-option${value === 'ai' ? ' chosen' : ''}`}>
+        <input type="radio" name="voice-source" checked={value === 'ai'} onChange={() => onChange('ai')} />
+        <span>
+          <strong>🔊 Use AI voice (Windows)</strong>
+          <span className="muted-text">The Windows voice reads each step's voice text. The video pauses before each click while it speaks.</span>
+        </span>
+      </label>
+    </fieldset>
+  )
+}
+
+function VoicePlayButton({ folder, step, mine }: { folder: string; step: Step; /** Play your recorded voice for this step instead. */ mine: boolean }): React.JSX.Element {
   const [state, setState] = useState<'idle' | 'making' | 'playing'>('idle')
   const [error, setError] = useState<string | null>(null)
-  const empty = step.narration_text.trim() === ''
+  const empty = !mine && step.narration_text.trim() === ''
   const mounted = useRef(false)
-  const mine = useRef<typeof currentAudio>(null)
+  const ownAudio = useRef<typeof currentAudio>(null)
   /** Counts Play clicks, so an old, late answer is ignored. */
   const request = useRef(0)
   useEffect(() => {
@@ -556,7 +597,7 @@ function VoicePlayButton({ folder, step }: { folder: string; step: Step }): Reac
     return () => {
       mounted.current = false
       // Leaving the editor (or deleting the step) stops this step's voice.
-      if (currentAudio && currentAudio === mine.current) currentAudio.stop()
+      if (currentAudio && currentAudio === ownAudio.current) currentAudio.stop()
     }
   }, [])
 
@@ -567,7 +608,10 @@ function VoicePlayButton({ folder, step }: { folder: string; step: Step }): Reac
     setError(null)
     setState('making')
     const thisRequest = ++request.current
-    const answer = await withTimeLimit(window.demoTrainer.playVoice(folder, step.id, step.narration_text), VOICE_TIME_LIMIT_MS)
+    const answer = await withTimeLimit(
+      mine ? window.demoTrainer.playMyVoice(folder, step.start_time, step.end_time) : window.demoTrainer.playVoice(folder, step.id, step.narration_text),
+      VOICE_TIME_LIMIT_MS
+    )
     if (!mounted.current || thisRequest !== request.current) return
     const result =
       answer.kind === 'done'
@@ -598,7 +642,7 @@ function VoicePlayButton({ folder, step }: { folder: string; step: Step }): Reac
       }
     }
     currentAudio = entry
-    mine.current = entry
+    ownAudio.current = entry
     audio.onended = entry.stop
     setState('playing')
     audio.play().catch(() => {
@@ -617,10 +661,10 @@ function VoicePlayButton({ folder, step }: { folder: string; step: Step }): Reac
         <button
           className="small-button secondary thin"
           disabled={empty || state === 'making'}
-          title={empty ? 'Type the voice text first' : 'Hear the Windows voice read this text'}
+          title={mine ? 'Hear what you said during this step' : empty ? 'Type the voice text first' : 'Hear the Windows voice read this text'}
           onClick={() => void play()}
         >
-          {state === 'making' ? 'Making the voice…' : '▶ Play voice'}
+          {state === 'making' ? (mine ? 'Getting your voice…' : 'Making the voice…') : mine ? '▶ Play my voice' : '▶ Play voice'}
         </button>
       )}
       {error && <span className="voice-error">{error}</span>}

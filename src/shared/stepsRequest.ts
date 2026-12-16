@@ -11,6 +11,12 @@ export function buildStepsRequest(events: EventsFile): string {
         `| ${c.index} | ${c.time.toFixed(2)} | ${c.x}, ${c.y} | ${c.button}${c.click_count > 1 ? ` (x${c.click_count})` : ''} | ${c.screenshot} |`
     )
     .join('\n')
+  const voiceSource = events.my_voice ? 'mine' : 'ai'
+  const voiceLines = events.my_voice
+    ? `- Trainer's own voice: \`${events.my_voice}\` (lined up with the video). If \`transcript.json\` is in this
+  folder, it has what the trainer said, with times in seconds: use it to understand each step and
+  to write the narration in their words.\n`
+    : ''
 
   return `# Steps request
 
@@ -20,7 +26,7 @@ training steps and save them as \`project.json\` in this folder.
 - Video: \`${events.video}\` (${events.video_size.width} x ${events.video_size.height} pixels, ${events.duration.toFixed(1)} seconds)
 - Click log: \`events.json\` (${events.clicks.length} clicks)
 - Screenshots: \`screenshots/\` (one per click, taken just before the click)
-
+${voiceLines}
 ## Clicks
 
 | # | Time (s) | Position (x, y) | Button | Screenshot |
@@ -48,7 +54,8 @@ ${rows || '| - | - | - | - | (no clicks were recorded) |'}
   of the video).
 - Give each step a unique \`id\` such as \`step-a1b2\`. Ids never change.
 - Set \`needs_text\` to \`false\` when title, description and narration are filled in.
-- Do not edit \`recording.mp4\`, \`events.json\` or the screenshots.
+- Set \`voice_source\` to \`"${voiceSource}"\` (${events.my_voice ? "the video uses the trainer's recorded voice" : 'the video uses the Windows voice'}).
+- Do not edit \`recording.mp4\`, \`events.json\` or the screenshots${events.my_voice ? ', my_voice.wav or transcript.json' : ''}.
 
 ## project.json format
 
@@ -57,6 +64,7 @@ ${rows || '| - | - | - | - | (no clicks were recorded) |'}
   "schema_version": 1,
   "title": "How to save a file in Notepad",
   "video": "${events.video}",
+  "voice_source": "${voiceSource}",
   "steps": [
     {
       "id": "step-a1b2",

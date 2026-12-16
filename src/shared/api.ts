@@ -1,4 +1,5 @@
 // The typed bridge between the screens (renderer) and the main process.
+import type { Microphone } from './microphone'
 import type { ProjectFile } from './project'
 
 export type FfmpegStatus =
@@ -9,8 +10,17 @@ export type RecorderState =
   | { kind: 'idle' }
   | { kind: 'starting' }
   | { kind: 'recording'; startedAtMs: number }
-  | { kind: 'saving'; done: number; total: number }
-  | { kind: 'finished'; folder: string; clickCount: number; duration: number }
+  | { kind: 'saving'; done: number; total: number; /** What is happening now, in plain words. */ message?: string }
+  | {
+      kind: 'finished'
+      folder: string
+      clickCount: number
+      duration: number
+      /** True when your voice was recorded (my_voice.wav). */
+      voiceRecorded: boolean
+      /** Things to know that didn't stop the recording (e.g. speech-to-text was off). */
+      notes: string[]
+    }
   | { kind: 'error'; message: string }
 
 /** What a project folder holds, before steps are made or loaded. */
@@ -36,6 +46,8 @@ export interface LoadedProject {
   warnings: string[]
   /** Ids of steps whose screenshot file is missing. */
   missingScreenshots: string[]
+  /** True when the folder has your recorded voice (my_voice.wav). */
+  hasMyVoice: boolean
 }
 
 export type StepsResult =
@@ -76,6 +88,22 @@ export type ExportResult =
     }
   | { kind: 'error'; message: string }
 
+/** This PC's voice recording choices (kept in the app's data folder, not the project). */
+export interface VoiceSettings {
+  recordVoice: boolean
+  /** The microphone's Windows name, or null when none is chosen yet. */
+  microphone: string | null
+}
+
+export type MicListResult = { ok: true; microphones: Microphone[] } | { ok: false; message: string }
+
+/** What the level meter reports. `meter` is 0 (silent) to 1 (very loud). */
+export type MicLevel = { kind: 'level'; meter: number } | { kind: 'silent'; message: string } | { kind: 'error'; message: string }
+
+export type SpeechStatus =
+  | { ready: true; model: string; source: 'bundled' | 'chosen' }
+  | { ready: false; message: string; /** True when choosing a model file would fix it. */ canChoose: boolean }
+
 export interface DemoTrainerApi {
   checkFfmpeg(): Promise<FfmpegStatus>
   getRecorderState(): Promise<RecorderState>
@@ -110,6 +138,17 @@ export interface DemoTrainerApi {
   openExport(folder: string, what: ExportFileName | 'folder'): Promise<{ ok: true } | { ok: false; message: string }>
   /** Makes the Windows voice for this text (if it changed) and returns the .wav to play. */
   playVoice(folder: string, stepId: string, narration: string): Promise<PlayVoiceResult>
+  /** Returns the part of your recorded voice (my_voice.wav) between two times, to play. */
+  playMyVoice(folder: string, start: number, end: number): Promise<PlayVoiceResult>
+  getVoiceSettings(): Promise<VoiceSettings>
+  setVoiceSettings(settings: VoiceSettings): Promise<VoiceSettings>
+  listMicrophones(): Promise<MicListResult>
+  /** Starts the level meter on one microphone; readings arrive through onMicLevel. */
+  startMicMeter(microphone: string): void
+  stopMicMeter(): void
+  onMicLevel(callback: (level: MicLevel) => void): () => void
+  getSpeechStatus(): Promise<SpeechStatus>
+  chooseSpeechModel(): Promise<SpeechStatus | { cancelled: true }>
 }
 
 export const IPC = {
@@ -130,5 +169,14 @@ export const IPC = {
   exportProject: 'export:project',
   exportProgress: 'export:progress',
   openExport: 'export:open',
-  playVoice: 'voice:play'
+  playVoice: 'voice:play',
+  playMyVoice: 'voice:play-mine',
+  getVoiceSettings: 'settings:voice-get',
+  setVoiceSettings: 'settings:voice-set',
+  listMicrophones: 'mic:list',
+  startMicMeter: 'mic:meter-start',
+  stopMicMeter: 'mic:meter-stop',
+  micLevel: 'mic:level',
+  getSpeechStatus: 'speech:status',
+  chooseSpeechModel: 'speech:choose-model'
 } as const

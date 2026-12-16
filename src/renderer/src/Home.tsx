@@ -4,6 +4,7 @@ import { formatClock } from '@shared/recording'
 import { StepEditor } from './Editor'
 import { StepsSource } from './Steps'
 import { useRecorderState } from './useRecorderState'
+import { VoicePanel } from './VoicePanel'
 
 type View =
   | { kind: 'home' }
@@ -97,11 +98,13 @@ export function Home(): React.JSX.Element {
 
       <FfmpegBanner status={ffmpeg} onRetry={checkFfmpeg} />
 
+      {ffmpeg?.ok && <VoicePanel disabled={busy} />}
+
       <div className="big-buttons">
         <button className="big-button primary" disabled={!canRecord} onClick={() => void window.demoTrainer.startRecording()}>
           <span className="icon">●</span>
           <span className="label">Start recording</span>
-          <span className="hint">Records your main screen and your clicks</span>
+          <span className="hint">Records your main screen and your clicks (and your voice, if &quot;Record my voice&quot; is on)</span>
         </button>
         <button className="big-button" disabled={busy} onClick={() => pickProject('current')}>
           <span className="icon">☰</span>
@@ -151,8 +154,8 @@ export function Home(): React.JSX.Element {
         return (
           <div className="panel">
             <strong>Saving your recording…</strong>
-            <div>{state.total > 0 ? `Making screenshots: ${state.done} of ${state.total}` : 'Finishing the video file'}</div>
-            <progress max={Math.max(1, state.total)} value={state.done} />
+            <div>{state.message ?? (state.total > 0 ? `Making screenshots: ${state.done} of ${state.total}` : 'Finishing the video file')}</div>
+            {state.message ? <progress /> : <progress max={Math.max(1, state.total)} value={state.done} />}
           </div>
         )
       case 'finished':
@@ -160,8 +163,14 @@ export function Home(): React.JSX.Element {
           <div className="panel success">
             <strong>✔ Recording saved</strong>
             <div>
-              {state.clickCount} {state.clickCount === 1 ? 'click' : 'clicks'} in {formatClock(state.duration)} of video.
+              {state.clickCount} {state.clickCount === 1 ? 'click' : 'clicks'} in {formatClock(state.duration)} of video
+              {state.voiceRecorded ? ', with your voice.' : '.'}
             </div>
+            {state.notes.map((n) => (
+              <div key={n} className="message">
+                ⚠ {n}
+              </div>
+            ))}
             <div className="path">{state.folder}</div>
             <div className="panel-buttons">
               <button className="small-button" onClick={() => pickProject('current')}>

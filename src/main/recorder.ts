@@ -18,9 +18,19 @@ import {
   type RawClick,
   type Rect
 } from '@shared/recording'
+import {
+  alignVoiceArgs,
+  micInputArgs,
+  micOpenProblem,
+  MY_VOICE_FILE,
+  MY_VOICE_RAW_FILE,
+  parseDshowStartTime,
+  voiceLeadIn
+} from '@shared/microphone'
 import { buildStepsRequest } from '@shared/stepsRequest'
 import { findFfmpeg } from './ffmpeg'
 import { log, logFilePath } from './log'
+import { transcribe } from './speech'
 
 export interface RecorderWindows {
   hideMain(): Promise<void>
@@ -31,6 +41,11 @@ export interface RecorderWindows {
   closeToolbar(): void
   /** The main monitor's area in physical screen pixels. */
   mainMonitorScreenRect(): Rect
+  /**
+   * The microphone to record from: null when "Record my voice" is off, or a plain
+   * message when it is on but no usable microphone was found.
+   */
+  microphone(): Promise<{ name: string } | null | { problem: string }>
 }
 
 export function projectsRoot(): string {
@@ -50,6 +65,8 @@ export class Recorder {
   private videoStartEpoch = 0
   private clicks: RawClick[] = []
   private lastFolder: string | null = null
+  /** The microphone being recorded, or null when "Record my voice" is off. */
+  private mic: { name: string } | null = null
 
   constructor(
     private windows: RecorderWindows,
@@ -91,6 +108,14 @@ export class Recorder {
     }
     this.ffmpegPath = ffmpeg.path
 
+    // Record my voice: the microphone must be usable before anything starts.
+    const mic = await this.windows.microphone()
+    if (mic && 'problem' in mic) {
+      this.fail(mic.problem)
+      return
+    }
+    this.mic = mic
+
     // 1. Create the project folder.
     try {
       const root = projectsRoot()
@@ -117,12 +142,16 @@ export class Recorder {
       '-offset_y', String(r.y),
       '-video_size', `${r.width}x${r.height}`,
       '-i', 'desktop',
+      // The same FFmpeg run records the microphone too, so voice and video stay in step.
+      ...(this.mic ? micInputArgs(this.mic.name) : []),
+      '-map', '0:v',
       '-c:v', 'libx264',
       '-preset', 'ultrafast',
       '-crf', '20',
       '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart',
-      join(this.folder, VIDEO_FILE)
+      join(this.folder, VIDEO_FILE),
+      ...(this.mic ? ['-map', '1:a', '-c:a', 'pcm_s16le', join(this.folder, MY_VOICE_RAW_FILE)] : [])
     ]
     log('Starting FFmpeg recording', { args })
     this.stderr = ''
@@ -140,7 +169,11 @@ export class Recorder {
       child.kill()
       this.ffmpeg = null
       this.removeFolder()
-      this.fail('The screen recording could not start. Close other screen recorders and try again.', this.stderr)
+      const micFailed = this.mic && /Input #1|dshow|audio=/i.test(this.stderr) && !/Input #1, dshow/.test(this.stderr)
+      this.fail(
+        micFailed && this.mic ? micOpenProblem(this.stderr, this.mic.name) : 'The screen recording could not start. Close other screen recorders and try again.',
+        this.stderr
+      )
       return
     }
     this.videoStartEpoch = start
@@ -249,7 +282,11 @@ export class Recorder {
         this.setState({ kind: 'saving', done: click.index, total: clicks.length })
       }
 
-      // 4. events.json and steps_request.md (relative paths only).
+      // 4. Your voice: lined up with the video, then (if set up) turned into text.
+      const notes: string[] = []
+      const voiceRecorded = this.mic ? await this.saveVoice(folder, duration, notes) : false
+
+      // 5. events.json and steps_request.md (relative paths only).
       const events: EventsFile = {
         schema_version: 1,
         created_at: new Date(this.videoStartEpoch * 1000).toISOString(),
@@ -257,17 +294,63 @@ export class Recorder {
         video_size: { width: this.captureRect.width, height: this.captureRect.height },
         duration,
         screenshot_offset: SCREENSHOT_OFFSET_SECONDS,
+        ...(voiceRecorded ? { my_voice: MY_VOICE_FILE } : {}),
         clicks
       }
       writeFileSync(join(folder, 'events.json'), JSON.stringify(events, null, 2) + '\n', 'utf8')
       writeFileSync(join(folder, 'steps_request.md'), buildStepsRequest(events), 'utf8')
 
+      if (voiceRecorded) {
+        this.setState({ kind: 'saving', done: 0, total: 0, message: 'Turning your voice into text (this can take a minute)…' })
+        const text = await transcribe(folder, MY_VOICE_FILE)
+        if (!text.ok) notes.push(text.message)
+      }
+
       this.lastFolder = folder
-      this.setState({ kind: 'finished', folder, clickCount: clicks.length, duration })
+      this.setState({ kind: 'finished', folder, clickCount: clicks.length, duration, voiceRecorded, notes })
       log(`Project saved: ${folder}`)
     } catch (err) {
       this.fail(`The video was saved in ${folder}, but the screenshots could not be made. Try recording again.`, err)
     }
+  }
+
+  /**
+   * Turns the raw microphone recording into my_voice.wav, lined up with the video and exactly
+   * as long. Returns false (with a note) when the voice could not be saved; the video is still fine.
+   */
+  private async saveVoice(folder: string, duration: number, notes: string[]): Promise<boolean> {
+    const raw = join(folder, MY_VOICE_RAW_FILE)
+    const out = join(folder, MY_VOICE_FILE)
+    if (!existsSync(raw) || statSync(raw).size <= 44) {
+      log('Record my voice: no sound was saved', this.stderr.slice(-4000))
+      notes.push('Your voice was not saved (the microphone sent no sound). The video is fine. Check the microphone on the start screen, then record again.')
+      return false
+    }
+    this.setState({ kind: 'saving', done: 0, total: 0, message: 'Lining up your voice with the video…' })
+    const micStart = parseDshowStartTime(this.stderr)
+    // The microphone usually starts a little after the screen; pad (or trim) its start to match.
+    const leadIn = micStart === null ? 0 : voiceLeadIn(this.videoStartEpoch, micStart)
+    log('Record my voice: lining up the voice', { videoStart: this.videoStartEpoch, micStart, leadIn })
+    const { code, stderr } = await this.runFfmpeg(alignVoiceArgs(raw, out, leadIn, duration))
+    if (code !== 0 || !existsSync(out)) {
+      log('Record my voice: could not make my_voice.wav', stderr.slice(-4000))
+      notes.push(`Your voice could not be saved, but the video is fine. The raw recording is in the project folder as ${MY_VOICE_RAW_FILE}.`)
+      return false
+    }
+    try {
+      rmSync(raw, { force: true })
+    } catch (err) {
+      log(`Could not remove ${raw}`, err)
+    }
+    // Complete silence (not even room noise) usually means Windows blocked the microphone.
+    const check = await this.runFfmpeg(['-hide_banner', '-i', out, '-af', 'volumedetect', '-f', 'null', '-'])
+    const max = /max_volume: (-?inf|-?\d+(?:\.\d+)?) dB/.exec(check.stderr)?.[1]
+    if (max !== undefined && (max.endsWith('inf') || Number(max) <= -90)) {
+      notes.push(
+        'Your voice recording is completely silent. Windows may be blocking the microphone: open Settings → Privacy & security → Microphone and turn on "Let desktop apps access your microphone", then record again.'
+      )
+    }
+    return true
   }
 
   private runFfmpeg(args: string[]): Promise<{ code: number | null; stderr: string }> {

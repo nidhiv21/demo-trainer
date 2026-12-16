@@ -105,6 +105,18 @@ describe('relative paths', () => {
   })
 })
 
+describe('Quick steps and your recorded voice', () => {
+  it('uses the AI voice when the recording has no voice of yours', () => {
+    expect(buildQuickSteps(events, counter()).voice_source).toBe('ai')
+  })
+  it('uses your own voice when the recording has my_voice.wav', () => {
+    expect(buildQuickSteps({ ...events, my_voice: 'my_voice.wav' }, counter()).voice_source).toBe('mine')
+  })
+  it('refuses an events.json whose voice path leaves the project folder', () => {
+    expect(checkEventsFile({ ...events, my_voice: '../x.wav' })).toBeNull()
+  })
+})
+
 describe('validateProject (Load steps)', () => {
   const good = {
     schema_version: 1,
@@ -130,6 +142,18 @@ describe('validateProject (Load steps)', () => {
     const result = validateProject(good)
     expect(result.ok).toBe(true)
     if (result.ok) expect(result.project.steps[0].needs_text).toBe(false)
+  })
+
+  it('treats an older project.json without voice_source as the AI voice', () => {
+    const result = validateProject(good)
+    expect(result.ok && result.project.voice_source).toBe('ai')
+  })
+
+  it('keeps voice_source "mine" and refuses an unknown value', () => {
+    const mine = validateProject({ ...good, voice_source: 'mine' })
+    expect(mine.ok && mine.project.voice_source).toBe('mine')
+    const bad = validateProject({ ...good, voice_source: 'robot' })
+    expect(bad.ok).toBe(false)
   })
 
   it('recomputes needs_text from the text', () => {

@@ -17,7 +17,10 @@ import {
   saveProject
 } from './project'
 import { Recorder } from './recorder'
-import { voiceForStep } from './voice'
+import { LevelMeter, listMicrophones } from './microphone'
+import { readSettings, updateSettings } from './settings'
+import { chooseSpeechModel, speechStatus } from './speech'
+import { myVoiceClip, voiceForStep } from './voice'
 
 let mainWindow: BrowserWindow | null = null
 let toolbarWindow: BrowserWindow | null = null
@@ -127,13 +130,34 @@ const recorder = new Recorder(
       toolbarWindow?.destroy()
       toolbarWindow = null
     },
-    mainMonitorScreenRect: () => evenCaptureRect(toPhysical(null, screen.getPrimaryDisplay().bounds))
+    mainMonitorScreenRect: () => evenCaptureRect(toPhysical(null, screen.getPrimaryDisplay().bounds)),
+    microphone: async () => {
+      const settings = readSettings()
+      if (!settings.recordVoice) return null
+      // The level meter must let go of the microphone before recording starts.
+      levelMeter.stop()
+      const list = await listMicrophones()
+      if (!list.ok) return { problem: `"Record my voice" is on, but ${list.message.charAt(0).toLowerCase()}${list.message.slice(1)} Or turn "Record my voice" off.` }
+      const chosen = list.microphones.find((m) => m.name === settings.microphone)
+      if (!chosen) {
+        return {
+          problem: settings.microphone
+            ? `The microphone "${settings.microphone}" was not found. Plug it in, or choose another microphone on the start screen, then click Start recording again.`
+            : 'Choose a microphone on the start screen (under "Record my voice"), then click Start recording again.'
+        }
+      }
+      return { name: chosen.name }
+    }
   },
   (state: RecorderState) => {
     if (state.kind === 'finished') rememberFolder(state.folder)
     for (const win of BrowserWindow.getAllWindows()) win.webContents.send(IPC.recorderState, state)
   }
 )
+
+const levelMeter = new LevelMeter((level) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.micLevel, level)
+})
 
 /** Runs a project action so the screen always gets an answer: never a silent hang. */
 async function safely<T>(what: string, action: () => T | Promise<T>): Promise<T | { kind: 'error'; message: string }> {
@@ -188,6 +212,30 @@ function registerIpc(): void {
       'kind' in r ? { ok: false, message: r.message } : r
     )
   })
+  ipcMain.handle(IPC.playMyVoice, (_e, folder: string, start: unknown, end: unknown) => {
+    if (!ensureFolderIsKnown(folder) || typeof start !== 'number' || typeof end !== 'number' || !Number.isFinite(start) || !Number.isFinite(end)) {
+      return { ok: false, message: 'Demo Trainer lost track of this project folder. Click Open project and choose it again.' }
+    }
+    return safely('playing your voice', () => myVoiceClip(folder, start, end)).then((r) => ('kind' in r ? { ok: false, message: r.message } : r))
+  })
+  ipcMain.handle(IPC.getVoiceSettings, () => {
+    const s = readSettings()
+    return { recordVoice: s.recordVoice, microphone: s.microphone }
+  })
+  ipcMain.handle(IPC.setVoiceSettings, (_e, value: unknown) => {
+    const v = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
+    const s = updateSettings({ recordVoice: v.recordVoice === true, microphone: typeof v.microphone === 'string' && v.microphone ? v.microphone : null })
+    return { recordVoice: s.recordVoice, microphone: s.microphone }
+  })
+  ipcMain.handle(IPC.listMicrophones, () => listMicrophones())
+  ipcMain.on(IPC.startMicMeter, (e, microphone: unknown) => {
+    if (mainWindow && e.sender === mainWindow.webContents && typeof microphone === 'string' && recorder.getState().kind !== 'recording') {
+      void levelMeter.start(microphone)
+    }
+  })
+  ipcMain.on(IPC.stopMicMeter, () => levelMeter.stop())
+  ipcMain.handle(IPC.getSpeechStatus, () => speechStatus())
+  ipcMain.handle(IPC.chooseSpeechModel, () => chooseSpeechModel(mainWindow))
   ipcMain.handle(IPC.openExport, async (_e, folder: string, requested: unknown) => {
     const what = EXPORT_FILES.find((f) => f === requested) ?? 'folder'
     const target = exportPath(folder, what)
@@ -231,7 +279,10 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     createMainWindow()
   })
-  app.on('before-quit', () => recorder.shutdown())
+  app.on('before-quit', () => {
+    levelMeter.stop()
+    recorder.shutdown()
+  })
   app.on('window-all-closed', () => {
     // While recording, the main window is hidden on purpose: keep running.
     if (recorder.getState().kind !== 'recording' && recorder.getState().kind !== 'starting') app.quit()

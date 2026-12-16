@@ -25,11 +25,16 @@ export interface Step {
   needs_text: boolean
 }
 
+/** Which voice the training video uses: your own recorded voice, or the Windows (AI) voice. */
+export type VoiceSource = 'mine' | 'ai'
+
 export interface ProjectFile {
   schema_version: 1
   title: string
   /** Relative path to the video, normally "recording.mp4". */
   video: string
+  /** Older project.json files don't have it; they count as "ai". */
+  voice_source: VoiceSource
   steps: Step[]
 }
 
@@ -106,6 +111,8 @@ export function buildQuickSteps(events: EventsFile, random: () => number = Math.
     schema_version: 1,
     title: defaultProjectTitle(new Date(events.created_at)),
     video: events.video,
+    // A recording made with "Record my voice" uses that voice unless you switch to the AI voice.
+    voice_source: events.my_voice ? 'mine' : 'ai',
     steps
   }
 }
@@ -139,6 +146,11 @@ export function validateProject(data: unknown): ValidationResult {
   if (typeof data.title !== 'string') warnings.push('The project has no title.')
   if (typeof data.video !== 'string' || !isSafeRelativePath(data.video)) {
     problems.push('"video" must be a path inside the project folder, such as "recording.mp4".')
+  }
+  let voiceSource: VoiceSource = 'ai'
+  if (data.voice_source !== undefined) {
+    if (data.voice_source === 'mine' || data.voice_source === 'ai') voiceSource = data.voice_source
+    else problems.push(`"voice_source" should be "mine" or "ai", but it is ${JSON.stringify(data.voice_source)}.`)
   }
   if (!Array.isArray(data.steps)) {
     problems.push('"steps" must be a list of steps.')
@@ -199,7 +211,7 @@ export function validateProject(data: unknown): ValidationResult {
   })
 
   if (problems.length > 0) return { ok: false, problems }
-  return { ok: true, project: { schema_version: 1, title, video: data.video as string, steps }, warnings }
+  return { ok: true, project: { schema_version: 1, title, video: data.video as string, voice_source: voiceSource, steps }, warnings }
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -220,6 +232,7 @@ export function checkEventsFile(data: unknown): EventsFile | null {
   const size = data.video_size
   if (!isObject(size) || !isFiniteNumber(size.width) || !isFiniteNumber(size.height)) return null
   if (!isFiniteNumber(data.duration) || typeof data.video !== 'string' || !isSafeRelativePath(data.video)) return null
+  if (data.my_voice !== undefined && (typeof data.my_voice !== 'string' || !isSafeRelativePath(data.my_voice))) return null
   for (const c of data.clicks as unknown[]) {
     if (!isObject(c) || !isFiniteNumber(c.time) || !isFiniteNumber(c.x) || !isFiniteNumber(c.y)) return null
     if (typeof c.screenshot !== 'string' || !isSafeRelativePath(c.screenshot)) return null

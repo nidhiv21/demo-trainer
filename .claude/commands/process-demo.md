@@ -31,7 +31,11 @@ keep your messages short and in plain words.
    `project.json` format.
 2. Read `events.json` for the exact click times, positions, `click_count` values and the
    video `duration`.
-3. Look at **every** screenshot in `screenshots/` that `events.json` lists. Each one shows the
+3. If the folder has `my_voice.wav` (the trainer talked while recording) and `transcript.json`,
+   read `transcript.json`: it is what they said, with `start` and `end` times in seconds of the
+   video. Use it to understand what each click was for, and write each step's `narration_text`
+   close to their own words (cleaned up for a beginner).
+4. Look at **every** screenshot in `screenshots/` that `events.json` lists. Each one shows the
    screen just **before** its click; the click position is (`x`, `y`) in video pixels. Work out
    what was clicked: a menu, a button, a text box, a word, an empty area.
 
@@ -71,7 +75,9 @@ For every step:
 
 The project `title` is a short "How to ..." sentence describing the whole demo, e.g.
 "How to save a file in Notepad". `video` is the value of `video` in `events.json`
-(normally `recording.mp4`). `schema_version` is `1`.
+(normally `recording.mp4`). `schema_version` is `1`. `voice_source` is `"mine"` when the folder
+has `my_voice.wav` (the video then uses the trainer's own voice), otherwise `"ai"`. If an existing
+`project.json` already has a `voice_source`, keep it.
 
 ## 5. Save project.json
 
@@ -79,14 +85,15 @@ The project `title` is a short "How to ..." sentence describing the whole demo, 
   `steps_request.md`, with only these fields.
 - **Relative paths only**, with forward slashes: `screenshots/click_002.png`, never `C:\...`
   and never `..`.
-- Do not change `recording.mp4`, `events.json`, `steps_request.md` or the screenshots, and do not
-  create any other files.
+- Do not change `recording.mp4`, `events.json`, `steps_request.md`, the screenshots,
+  `my_voice.wav` or `transcript.json`, and do not create any other files.
 
 ## 6. Check your work
 
 Read `project.json` back and check:
 
-- It is valid JSON with `schema_version` 1, a `title`, `video` and a non-empty `steps` list.
+- It is valid JSON with `schema_version` 1, a `title`, `video`, `voice_source` (`"mine"` or `"ai"`)
+  and a non-empty `steps` list.
 - Every `screenshot` file exists in the folder.
 - Every `id` is unique; times are numbers, `end_time` >= `start_time`, and steps are in time order.
 - Every highlight box is inside the video frame, with `w` and `h` above 0.

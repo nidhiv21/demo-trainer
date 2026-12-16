@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseJsonText } from '@shared/project'
 import { AUDIO_DIR, speakableText, VOICE_ENGINE, VOICE_MANIFEST, voiceRelativePath, wavDurationSeconds } from '@shared/voice'
+import { MY_VOICE_FILE } from '@shared/microphone'
+import { findFfmpeg } from './ffmpeg'
 import { log } from './log'
 
 export interface StepVoice {
@@ -220,6 +222,31 @@ async function ensureVoicesNow(folder: string, steps: { id: string; narration_te
     }
   }
   return { ok: true, voices }
+}
+
+/** Cuts one step's part out of your recorded voice (my_voice.wav), for the Play button. */
+export async function myVoiceClip(folder: string, start: number, end: number): Promise<{ ok: true; wav: Uint8Array } | { ok: false; message: string }> {
+  const file = join(folder, MY_VOICE_FILE)
+  if (!existsSync(file)) {
+    return { ok: false, message: 'Your recorded voice (my_voice.wav) is missing from the project folder. Choose "Use AI voice (Windows)", or copy the whole project folder again.' }
+  }
+  const ffmpeg = await findFfmpeg()
+  if (!ffmpeg.ok) return { ok: false, message: ffmpeg.message }
+  const from = Math.max(0, start)
+  const length = Math.max(0.1, end - from)
+  return new Promise((resolve) => {
+    execFile(
+      ffmpeg.path,
+      ['-hide_banner', '-v', 'error', '-ss', from.toFixed(3), '-t', length.toFixed(3), '-i', file, '-f', 'wav', 'pipe:1'],
+      { windowsHide: true, timeout: 30000, encoding: 'buffer', maxBuffer: 200 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err || stdout.length <= 44) {
+          log('Could not cut the step from my_voice.wav', { error: err?.message, stderr: stderr.toString() })
+          resolve({ ok: false, message: 'This part of your recorded voice could not be played. Try again. If it keeps happening, restart Demo Trainer.' })
+        } else resolve({ ok: true, wav: new Uint8Array(stdout) })
+      }
+    )
+  })
 }
 
 /** Makes (if needed) and reads one step's voice, for the Play button. */
