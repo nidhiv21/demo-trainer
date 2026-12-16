@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { IPC, type DemoTrainerApi, type RecorderState } from '@shared/api'
+import { IPC, type DemoTrainerApi, type ExportProgress, type RecorderState } from '@shared/api'
 
 const api: DemoTrainerApi = {
   checkFfmpeg: () => ipcRenderer.invoke(IPC.checkFfmpeg),
@@ -15,8 +15,14 @@ const api: DemoTrainerApi = {
   openProject: () => ipcRenderer.invoke(IPC.openProject),
   saveProject: (folder, project) => ipcRenderer.invoke(IPC.saveProject, folder, project),
   setUnsavedChanges: (unsaved) => ipcRenderer.send(IPC.setUnsavedChanges, unsaved === true),
-  exportDocuments: (folder) => ipcRenderer.invoke(IPC.exportDocuments, folder),
+  exportProject: (folder) => ipcRenderer.invoke(IPC.exportProject, folder),
+  onExportProgress: (callback) => {
+    const listener = (_e: IpcRendererEvent, progress: ExportProgress): void => callback(progress)
+    ipcRenderer.on(IPC.exportProgress, listener)
+    return () => ipcRenderer.removeListener(IPC.exportProgress, listener)
+  },
   openExport: (folder, what) => ipcRenderer.invoke(IPC.openExport, folder, what),
+  playVoice: (folder, stepId, narration) => ipcRenderer.invoke(IPC.playVoice, folder, stepId, narration),
   onRecorderState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: RecorderState): void => callback(state)
     ipcRenderer.on(IPC.recorderState, listener)

@@ -116,7 +116,7 @@ export function Home(): React.JSX.Element {
         <button className="big-button" disabled={busy} onClick={exportProject}>
           <span className="icon">⇪</span>
           <span className="label">Export</span>
-          <span className="hint">Make the Word guide and PowerPoint slides (the video comes in a later version)</span>
+          <span className="hint">Make the training video, Word guide and PowerPoint slides</span>
         </button>
       </div>
 

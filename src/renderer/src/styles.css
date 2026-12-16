@@ -130,3 +130,5 @@ button:disabled { cursor: not-allowed; }
 .export-button { font-size: 17px; padding: 10px 22px; font-weight: 600; background: #16a34a; }
 .export-button:hover:not(:disabled) { background: #15803d; }
 .panel-buttons.wrap { flex-wrap: wrap; }
+.voice-play { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.voice-error { color: #b91c1c; font-size: 14px; }

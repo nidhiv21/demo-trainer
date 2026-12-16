@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { IPC, type RecorderState } from '@shared/api'
 import { evenCaptureRect, type Rect } from '@shared/recording'
-import { exportDocuments, exportPath } from './exports'
+import { EXPORT_FILES, exportPath, exportProject } from './exports'
 import { findFfmpeg } from './ffmpeg'
 import { log, logFilePath } from './log'
 import {
@@ -17,6 +17,7 @@ import {
   saveProject
 } from './project'
 import { Recorder } from './recorder'
+import { voiceForStep } from './voice'
 
 let mainWindow: BrowserWindow | null = null
 let toolbarWindow: BrowserWindow | null = null
@@ -172,21 +173,35 @@ function registerIpc(): void {
   ipcMain.on(IPC.setUnsavedChanges, (e, unsaved: unknown) => {
     if (mainWindow && e.sender === mainWindow.webContents) unsavedChanges = unsaved === true
   })
-  ipcMain.handle(IPC.exportDocuments, (_e, folder: string) => safely('making the Word guide and PowerPoint slides', () => exportDocuments(folder)))
+  ipcMain.handle(IPC.exportProject, (e, folder: string) =>
+    safely('exporting', () =>
+      exportProject(folder, (progress) => {
+        if (!e.sender.isDestroyed()) e.sender.send(IPC.exportProgress, progress)
+      })
+    )
+  )
+  ipcMain.handle(IPC.playVoice, (_e, folder: string, stepId: unknown, narration: unknown) => {
+    if (!ensureFolderIsKnown(folder) || typeof stepId !== 'string' || typeof narration !== 'string') {
+      return { ok: false, message: 'Demo Trainer lost track of this project folder. Click Open project and choose it again.' }
+    }
+    return safely('making the voice', () => voiceForStep(folder, stepId, narration)).then((r) =>
+      'kind' in r ? { ok: false, message: r.message } : r
+    )
+  })
   ipcMain.handle(IPC.openExport, async (_e, folder: string, requested: unknown) => {
-    const what = requested === 'guide.docx' || requested === 'slides.pptx' ? requested : 'folder'
+    const what = EXPORT_FILES.find((f) => f === requested) ?? 'folder'
     const target = exportPath(folder, what)
     if (!target) return { ok: false, message: 'Demo Trainer lost track of this project folder. Click Open project and choose it again.' }
     const error = await shell.openPath(target)
     if (!error) return { ok: true }
     log(`Could not open ${target}: ${error}`)
-    const app = what === 'guide.docx' ? 'Word' : what === 'slides.pptx' ? 'PowerPoint' : 'File Explorer'
+    const kind = what.endsWith('.docx') ? 'Word' : what.endsWith('.pptx') ? 'PowerPoint' : 'video'
     return {
       ok: false,
       message:
         what === 'folder'
           ? 'The exports folder could not be opened. Click "Open the folder" at the top and open the exports folder yourself.'
-          : `${what} could not be opened. Check that ${app} (or another program that opens ${what.endsWith('.docx') ? 'Word' : 'PowerPoint'} files) is installed, or open the exports folder and double-click the file.`
+          : `${what} could not be opened. Check that a program that opens ${kind} files is installed, or open the exports folder and double-click the file.`
     }
   })
   ipcMain.handle(IPC.openFolder, async (_e, folder: string) => {

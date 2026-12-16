@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ExportFileName, ExportResult, LoadedProject } from '@shared/api'
+import type { ExportFileName, ExportProgress, ExportResult, LoadedProject } from '@shared/api'
 import {
   deleteStep,
   dragBox,
@@ -14,13 +14,14 @@ import {
 } from '@shared/editor'
 import { TEXT_HINTS, type HighlightBox, type ProjectFile, type Step } from '@shared/project'
 import { formatClock } from '@shared/recording'
+import { withTimeLimit } from '@shared/timeLimit'
 
 /** The step editor: edit text, reorder, delete, fix the highlight box, then Save. */
 type ExportStage =
   | { kind: 'none' }
   | { kind: 'save-first' }
   | { kind: 'needs-text'; count: number }
-  | { kind: 'working' }
+  | { kind: 'working'; progress: ExportProgress }
   | { kind: 'finished'; result: ExportResult }
 
 export function StepEditor({
@@ -99,15 +100,20 @@ export function StepEditor({
 
   // Export: always made from the saved project.json, so save first; then warn about empty text.
   const runExport = async (): Promise<void> => {
-    setExportStage({ kind: 'working' })
+    setExportStage({ kind: 'working', progress: { stage: 'documents', fraction: 0 } })
     setOpenError(null)
+    const stopListening = window.demoTrainer.onExportProgress((progress) =>
+      setExportStage((s) => (s.kind === 'working' ? { kind: 'working', progress } : s))
+    )
     try {
-      setExportStage({ kind: 'finished', result: await window.demoTrainer.exportDocuments(folder) })
+      setExportStage({ kind: 'finished', result: await window.demoTrainer.exportProject(folder) })
     } catch {
       setExportStage({
         kind: 'finished',
         result: { kind: 'error', message: 'Demo Trainer did not answer while exporting. Click Export again. If it keeps happening, restart Demo Trainer.' }
       })
+    } finally {
+      stopListening()
     }
   }
   const checkTextThenExport = (steps: Step[]): void => {
@@ -160,7 +166,7 @@ export function StepEditor({
           className="small-button export-button"
           disabled={saving || exportStage.kind === 'working'}
           onClick={startExporting}
-          title="Make the Word guide and PowerPoint slides"
+          title="Make the training video, Word guide and PowerPoint slides"
         >
           ⇪ Export
         </button>
@@ -341,6 +347,7 @@ export function StepEditor({
                   multiline
                   onChange={(f, v) => change(setStepText(project, step.id, f, v))}
                 />
+                <VoicePlayButton folder={folder} step={step} />
                 <div className="step-actions">
                   {confirmDelete === step.id ? (
                     <>
@@ -414,7 +421,7 @@ function ExportPanel({
       return (
         <div className="panel warning">
           <strong>Save your changes first</strong>
-          <div>The Word guide and PowerPoint slides are made from the saved steps. Save your changes now and then export?</div>
+          <div>The video, Word guide and PowerPoint slides are made from the saved steps. Save your changes now and then export?</div>
           <div className="panel-buttons">
             <button className="small-button" onClick={onSaveAndExport}>
               Save and export
@@ -432,8 +439,8 @@ function ExportPanel({
             {stage.count} {stage.count === 1 ? 'step still needs' : 'steps still need'} text
           </strong>
           <div>
-            Steps with a yellow "Needs text" badge will appear in the guide and slides with that text missing. You can add the text first, or
-            export anyway and export again later.
+            Steps with a yellow "Needs text" badge will appear in the video, guide and slides with that text missing (a step with no voice
+            text is silent in the video). You can add the text first, or export anyway and export again later.
           </div>
           <div className="panel-buttons">
             <button className="small-button secondary" onClick={onClose}>
@@ -445,13 +452,24 @@ function ExportPanel({
           </div>
         </div>
       )
-    case 'working':
+    case 'working': {
+      const { stage: part, fraction } = stage.progress
+      // Rough share of the total time each part takes: the video is by far the longest.
+      const overall = part === 'documents' ? fraction * 0.1 : part === 'voices' ? 0.1 + fraction * 0.1 : 0.2 + fraction * 0.8
+      const label =
+        part === 'documents'
+          ? 'Making the Word guide and PowerPoint slides…'
+          : part === 'voices'
+            ? 'Making the Windows voice for each step…'
+            : `Making the training video… ${Math.round(fraction * 100)}%`
       return (
         <div className="panel">
-          <strong>Making the Word guide and PowerPoint slides…</strong>
-          <div>This takes a few seconds.</div>
+          <strong>{label}</strong>
+          <progress value={overall} max={1} />
+          <div>The video can take a minute or two. Please keep Demo Trainer open until it is finished.</div>
         </div>
       )
+    }
     case 'finished': {
       const r = stage.result
       if (r.kind === 'error') {
@@ -469,10 +487,13 @@ function ExportPanel({
       }
       const madeDocx = r.made.includes('guide.docx')
       const madePptx = r.made.includes('slides.pptx')
+      const madeVideo = r.made.includes('training.mp4')
+      const names = [madeVideo && 'training video', madeDocx && 'Word guide', madePptx && 'PowerPoint slides'].filter(Boolean) as string[]
+      const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
       return (
         <div className={`panel ${r.problems.length > 0 ? 'warning' : 'success'}`}>
           <strong>
-            {madeDocx && madePptx ? '✔ The Word guide and PowerPoint slides are ready' : madeDocx ? '✔ The Word guide is ready' : '✔ The PowerPoint slides are ready'}
+            ✔ The {list} {names.length > 1 ? 'are' : 'is'} ready
           </strong>
           <div className="path">{r.exportsFolder}</div>
           {r.problems.map((p) => (
@@ -485,6 +506,11 @@ function ExportPanel({
           ))}
           {openError && <div className="message">✖ {openError}</div>}
           <div className="panel-buttons wrap">
+            {madeVideo && (
+              <button className="small-button" onClick={() => onOpen('training.mp4')}>
+                ▶ Play the training video
+              </button>
+            )}
             {madeDocx && (
               <button className="small-button" onClick={() => onOpen('guide.docx')}>
                 Open the Word guide
@@ -506,6 +532,100 @@ function ExportPanel({
       )
     }
   }
+}
+
+/** The longest Play waits for the Windows voice before showing a message. */
+const VOICE_TIME_LIMIT_MS = 60000
+
+// Only one voice plays at a time, across all steps.
+let currentAudio: { audio: HTMLAudioElement; url: string; stop: () => void } | null = null
+
+/** Plays the step's Windows voice. The voice is made again first if the text has changed. */
+function VoicePlayButton({ folder, step }: { folder: string; step: Step }): React.JSX.Element {
+  const [state, setState] = useState<'idle' | 'making' | 'playing'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  const empty = step.narration_text.trim() === ''
+  const mounted = useRef(false)
+  const mine = useRef<typeof currentAudio>(null)
+  /** Counts Play clicks, so an old, late answer is ignored. */
+  const request = useRef(0)
+  useEffect(() => {
+    // Set here (not only in useRef) because in development React starts, stops and
+    // restarts every part of the screen once, to catch mistakes.
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      // Leaving the editor (or deleting the step) stops this step's voice.
+      if (currentAudio && currentAudio === mine.current) currentAudio.stop()
+    }
+  }, [])
+
+  const stop = (): void => currentAudio?.stop()
+
+  const play = async (): Promise<void> => {
+    stop()
+    setError(null)
+    setState('making')
+    const thisRequest = ++request.current
+    const answer = await withTimeLimit(window.demoTrainer.playVoice(folder, step.id, step.narration_text), VOICE_TIME_LIMIT_MS)
+    if (!mounted.current || thisRequest !== request.current) return
+    const result =
+      answer.kind === 'done'
+        ? answer.value
+        : {
+            ok: false as const,
+            message:
+              answer.kind === 'timed-out'
+                ? 'The Windows voice took too long and was stopped. Click "Play voice" to try again. If it keeps happening, restart Demo Trainer.'
+                : 'Demo Trainer did not answer while making the voice. Click "Play voice" to try again. If it keeps happening, restart Demo Trainer.'
+          }
+    if (!result.ok) {
+      setError(result.message)
+      setState('idle')
+      return
+    }
+    stop()
+    const url = URL.createObjectURL(new Blob([result.wav as Uint8Array<ArrayBuffer>], { type: 'audio/wav' }))
+    const audio = new Audio(url)
+    const entry = {
+      audio,
+      url,
+      stop: () => {
+        audio.pause()
+        URL.revokeObjectURL(url)
+        if (currentAudio === entry) currentAudio = null
+        if (mounted.current) setState('idle')
+      }
+    }
+    currentAudio = entry
+    mine.current = entry
+    audio.onended = entry.stop
+    setState('playing')
+    audio.play().catch(() => {
+      entry.stop()
+      if (mounted.current) setError('The voice could not be played. Check that your speakers or headphones are connected and turned up.')
+    })
+  }
+
+  return (
+    <div className="voice-play">
+      {state === 'playing' ? (
+        <button className="small-button secondary thin" onClick={stop}>
+          ■ Stop
+        </button>
+      ) : (
+        <button
+          className="small-button secondary thin"
+          disabled={empty || state === 'making'}
+          title={empty ? 'Type the voice text first' : 'Hear the Windows voice read this text'}
+          onClick={() => void play()}
+        >
+          {state === 'making' ? 'Making the voice…' : '▶ Play voice'}
+        </button>
+      )}
+      {error && <span className="voice-error">{error}</span>}
+    </div>
+  )
 }
 
 function TextInput({

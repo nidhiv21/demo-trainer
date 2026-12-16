@@ -1,17 +1,20 @@
-// Export: rebuilds guide.docx and slides.pptx in the project's exports/ folder,
-// always from the saved project.json (the single source of truth).
+// Export: rebuilds guide.docx, slides.pptx, training.mp4 and training.srt in the
+// project's exports/ folder, always from the saved project.json (the single source of truth).
 import { nativeImage } from 'electron'
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ExportFileName, ExportResult } from '@shared/api'
+import type { ExportFileName, ExportProgress, ExportResult } from '@shared/api'
 import { drawBoxOnPixels, highlightThickness } from '@shared/exportLayout'
 import type { ProjectFile } from '@shared/project'
 import { buildGuideDocx, buildSlidesPptx, type StepImages } from './exportDocs'
+import { exportVideo, VIDEO_FILE } from './exportVideo'
 import { log, logFilePath } from './log'
 import { ensureFolderIsKnown, loadSteps } from './project'
 
 export const EXPORTS_DIR = 'exports'
-export const EXPORT_FILES: ExportFileName[] = ['guide.docx', 'slides.pptx']
+type DocumentFileName = 'guide.docx' | 'slides.pptx'
+const DOCUMENT_FILES: DocumentFileName[] = ['guide.docx', 'slides.pptx']
+export const EXPORT_FILES: ExportFileName[] = [...DOCUMENT_FILES, 'training.mp4', 'training.srt']
 
 const HIGHLIGHT_RED = { r: 239, g: 68, b: 68 }
 
@@ -60,7 +63,7 @@ function writeExport(target: string, data: Buffer, name: ExportFileName): string
   }
 }
 
-export async function exportDocuments(folder: string): Promise<ExportResult> {
+export async function exportProject(folder: string, onProgress: (p: ExportProgress) => void): Promise<ExportResult> {
   if (!ensureFolderIsKnown(folder)) {
     return { kind: 'error', message: 'Demo Trainer lost track of this project folder. Click Open project, choose the folder again, then click Export.' }
   }
@@ -82,6 +85,7 @@ export async function exportDocuments(folder: string): Promise<ExportResult> {
     return { kind: 'error', message: `The exports folder could not be created inside the project folder. Check that the folder isn't read-only, then try again.\n\nTechnical details were saved to: ${logFilePath()}` }
   }
 
+  onProgress({ stage: 'documents', fraction: 0 })
   const images = prepareImages(folder, project)
   const missing = project.steps.length - images.size
   const warnings: string[] = []
@@ -91,13 +95,13 @@ export async function exportDocuments(folder: string): Promise<ExportResult> {
     )
   }
 
-  const builders: Record<ExportFileName, () => Promise<Buffer>> = {
+  const builders: Record<DocumentFileName, () => Promise<Buffer>> = {
     'guide.docx': () => buildGuideDocx(project, images),
     'slides.pptx': () => buildSlidesPptx(project, images)
   }
   const made: ExportFileName[] = []
   const problems: string[] = []
-  for (const name of EXPORT_FILES) {
+  for (const name of DOCUMENT_FILES) {
     let data: Buffer
     try {
       data = await builders[name]()
@@ -109,6 +113,17 @@ export async function exportDocuments(folder: string): Promise<ExportResult> {
     const problem = writeExport(join(outDir, name), data, name)
     if (problem) problems.push(problem)
     else made.push(name)
+  }
+
+  onProgress({ stage: 'documents', fraction: 1 })
+
+  // The video: voices first (only new or changed ones are made), then FFmpeg.
+  const video = await exportVideo(folder, outDir, project, (stage, fraction) => onProgress({ stage, fraction }))
+  if (video.ok) {
+    made.push(VIDEO_FILE, 'training.srt')
+    warnings.push(...video.warnings)
+  } else {
+    problems.push(video.message)
   }
 
   log(`Export: made ${made.join(', ') || 'nothing'} in ${outDir}`)

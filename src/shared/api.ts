@@ -53,7 +53,15 @@ export type OpenProjectResult =
   | { kind: 'error'; message: string }
 
 /** The files Export makes in the project's exports/ folder. */
-export type ExportFileName = 'guide.docx' | 'slides.pptx'
+export type ExportFileName = 'guide.docx' | 'slides.pptx' | 'training.mp4' | 'training.srt'
+
+/** How far Export has got, for the progress bar. `fraction` is 0 to 1 within the stage. */
+export interface ExportProgress {
+  stage: 'documents' | 'voices' | 'video'
+  fraction: number
+}
+
+export type PlayVoiceResult = { ok: true; wav: Uint8Array } | { ok: false; message: string }
 
 export type ExportResult =
   | {
@@ -95,10 +103,13 @@ export interface DemoTrainerApi {
   saveProject(folder: string, project: ProjectFile): Promise<SaveResult>
   /** Tells the main window whether there are unsaved edits, so closing can warn. */
   setUnsavedChanges(unsaved: boolean): void
-  /** Rebuilds exports/guide.docx and exports/slides.pptx from the saved project.json. */
-  exportDocuments(folder: string): Promise<ExportResult>
-  /** Opens an exported file in Word or PowerPoint, or the exports folder in File Explorer. */
+  /** Rebuilds everything in exports/ (Word guide, PowerPoint slides, video and subtitles) from the saved project.json. */
+  exportProject(folder: string): Promise<ExportResult>
+  onExportProgress(callback: (progress: ExportProgress) => void): () => void
+  /** Opens an exported file (Word, PowerPoint, video player), or the exports folder in File Explorer. */
   openExport(folder: string, what: ExportFileName | 'folder'): Promise<{ ok: true } | { ok: false; message: string }>
+  /** Makes the Windows voice for this text (if it changed) and returns the .wav to play. */
+  playVoice(folder: string, stepId: string, narration: string): Promise<PlayVoiceResult>
 }
 
 export const IPC = {
@@ -116,6 +127,8 @@ export const IPC = {
   openProject: 'project:open',
   saveProject: 'project:save',
   setUnsavedChanges: 'project:unsaved',
-  exportDocuments: 'export:documents',
-  openExport: 'export:open'
+  exportProject: 'export:project',
+  exportProgress: 'export:progress',
+  openExport: 'export:open',
+  playVoice: 'voice:play'
 } as const
