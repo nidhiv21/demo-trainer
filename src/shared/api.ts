@@ -1,4 +1,5 @@
 // The typed bridge between the screens (renderer) and the main process.
+import type { AiProvider } from './autoWrite'
 import type { Microphone } from './microphone'
 import type { ProjectFile } from './project'
 
@@ -104,6 +105,37 @@ export type SpeechStatus =
   | { ready: true; model: string; source: 'bundled' | 'chosen' }
   | { ready: false; message: string; /** True when choosing a model file would fix it. */ canChoose: boolean }
 
+/** Auto-write's settings as the screens see them. The Gemini key itself never leaves the main process. */
+export interface AiSettings {
+  provider: AiProvider
+  geminiModel: string
+  /** True when a Gemini key is saved (encrypted) on this PC. */
+  hasGeminiKey: boolean
+  /** False when Windows can't encrypt the key, so it can't be saved. */
+  canSaveKey: boolean
+}
+
+export type AiSettingsChange = Pick<AiSettings, 'provider' | 'geminiModel'>
+
+export type SimpleResult = { ok: true } | { ok: false; message: string }
+
+/** Web pages the app may open in the browser (fixed addresses only). */
+export type HelpPage = 'gemini-key'
+
+export type AutoWriteResult =
+  | {
+      kind: 'loaded'
+      loaded: LoadedProject
+      /** Set when the AI could not be used and Quick steps were made instead: what went wrong, in plain words. */
+      fallback?: string
+      /** Which AI wrote the steps (when it worked). */
+      writtenBy?: string
+    }
+  | { kind: 'confirm-replace'; stepCount: number }
+  /** Gemini only: ask before anything is sent online. */
+  | { kind: 'needs-consent'; screenshots: number; hasTranscript: boolean; model: string }
+  | { kind: 'error'; message: string }
+
 export interface DemoTrainerApi {
   checkFfmpeg(): Promise<FfmpegStatus>
   getRecorderState(): Promise<RecorderState>
@@ -149,6 +181,18 @@ export interface DemoTrainerApi {
   onMicLevel(callback: (level: MicLevel) => void): () => void
   getSpeechStatus(): Promise<SpeechStatus>
   chooseSpeechModel(): Promise<SpeechStatus | { cancelled: true }>
+  getAiSettings(): Promise<AiSettings>
+  setAiSettings(change: AiSettingsChange): Promise<AiSettings>
+  /** Encrypts and saves the user's own Gemini key on this PC (never in a project folder). */
+  saveGeminiKey(key: string): Promise<SimpleResult>
+  removeGeminiKey(): Promise<AiSettings>
+  openHelpPage(page: HelpPage): Promise<void>
+  /**
+   * Auto-write: the AI turns the clicks into written steps. Asks first when steps exist
+   * (confirm-replace) and, for Gemini, before sending anything (needs-consent).
+   * Falls back to Quick steps when the AI can't be used.
+   */
+  autoWrite(folder: string, replace: boolean, consent: boolean): Promise<AutoWriteResult>
 }
 
 export const IPC = {
@@ -178,5 +222,11 @@ export const IPC = {
   stopMicMeter: 'mic:meter-stop',
   micLevel: 'mic:level',
   getSpeechStatus: 'speech:status',
-  chooseSpeechModel: 'speech:choose-model'
+  chooseSpeechModel: 'speech:choose-model',
+  getAiSettings: 'ai:settings-get',
+  setAiSettings: 'ai:settings-set',
+  saveGeminiKey: 'ai:gemini-key-save',
+  removeGeminiKey: 'ai:gemini-key-remove',
+  openHelpPage: 'app:open-help-page',
+  autoWrite: 'project:auto-write'
 } as const

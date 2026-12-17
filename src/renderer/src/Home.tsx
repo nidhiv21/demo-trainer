@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FfmpegStatus, LoadedProject, ProjectFolderInfo } from '@shared/api'
 import { formatClock } from '@shared/recording'
+import { AiSettingsScreen } from './AiSettingsScreen'
 import { StepEditor } from './Editor'
 import { StepsSource } from './Steps'
 import { useRecorderState } from './useRecorderState'
@@ -10,6 +11,7 @@ type View =
   | { kind: 'home' }
   | { kind: 'source'; info: ProjectFolderInfo }
   | { kind: 'steps'; loaded: LoadedProject; startExport?: boolean }
+  | { kind: 'settings'; back: View }
 
 export function Home(): React.JSX.Element {
   const state = useRecorderState()
@@ -78,10 +80,12 @@ export function Home(): React.JSX.Element {
         info={view.info}
         onLoaded={(loaded) => setView({ kind: 'steps', loaded })}
         onChooseOther={() => pickProject('choose')}
+        onOpenSettings={() => setView({ kind: 'settings', back: view })}
         onBack={goHome}
       />
     )
   }
+  if (view.kind === 'settings') return <AiSettingsScreen onBack={() => setView(view.back)} />
   if (view.kind === 'steps') {
     return <StepEditor key={view.loaded.folder} loaded={view.loaded} onBack={goHome} startExport={view.startExport} />
   }
@@ -91,7 +95,10 @@ export function Home(): React.JSX.Element {
 
   return (
     <main className="home">
-      <header>
+      <header className="home-header">
+        <button className="small-button secondary settings-button" disabled={busy} onClick={() => setView({ kind: 'settings', back: { kind: 'home' } })}>
+          ⚙ Settings
+        </button>
         <h1>Demo Trainer</h1>
         <p className="subtitle">Record a software demo and turn it into training material.</p>
       </header>
@@ -109,7 +116,7 @@ export function Home(): React.JSX.Element {
         <button className="big-button" disabled={busy} onClick={() => pickProject('current')}>
           <span className="icon">☰</span>
           <span className="label">Quick steps / Load steps</span>
-          <span className="hint">Make steps from the clicks, or load steps written by /process-demo</span>
+          <span className="hint">Auto-write steps with AI, make Quick steps from the clicks, or load steps written by /process-demo</span>
         </button>
         <button className="big-button" disabled={busy} onClick={openProject}>
           <span className="icon">📂</span>

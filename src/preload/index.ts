@@ -36,6 +36,12 @@ const api: DemoTrainerApi = {
   },
   getSpeechStatus: () => ipcRenderer.invoke(IPC.getSpeechStatus),
   chooseSpeechModel: () => ipcRenderer.invoke(IPC.chooseSpeechModel),
+  getAiSettings: () => ipcRenderer.invoke(IPC.getAiSettings),
+  setAiSettings: (change) => ipcRenderer.invoke(IPC.setAiSettings, change),
+  saveGeminiKey: (key) => ipcRenderer.invoke(IPC.saveGeminiKey, key),
+  removeGeminiKey: () => ipcRenderer.invoke(IPC.removeGeminiKey),
+  openHelpPage: (page) => ipcRenderer.invoke(IPC.openHelpPage, page),
+  autoWrite: (folder, replace, consent) => ipcRenderer.invoke(IPC.autoWrite, folder, replace, consent),
   onRecorderState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: RecorderState): void => callback(state)
     ipcRenderer.on(IPC.recorderState, listener)

@@ -17,7 +17,7 @@ import { MY_VOICE_FILE } from '@shared/microphone'
 import { log, logFilePath } from './log'
 import { projectsRoot } from './recorder'
 
-const EVENTS_FILE = 'events.json'
+export const EVENTS_FILE = 'events.json'
 export const ASSET_SCHEME = 'demo-project'
 
 /** Folders the screens may work with: ones recorded here or chosen by the user. */
@@ -114,7 +114,7 @@ export async function pickProject(
   return { kind: 'picked', info }
 }
 
-function readJson(file: string): { ok: true; value: unknown } | { ok: false; error: string } {
+export function readJson(file: string): { ok: true; value: unknown } | { ok: false; error: string } {
   try {
     return parseJsonText(readFileSync(file, 'utf8'))
   } catch (err) {
@@ -123,14 +123,14 @@ function readJson(file: string): { ok: true; value: unknown } | { ok: false; err
 }
 
 /** Writes project.json safely: a temporary file first, then swapped in. */
-function writeProject(folder: string, project: ProjectFile): void {
+export function writeProject(folder: string, project: ProjectFile): void {
   const target = join(folder, PROJECT_FILE)
   const temp = `${target}.tmp`
   writeFileSync(temp, JSON.stringify(project, null, 2) + '\n', 'utf8')
   renameSync(temp, target)
 }
 
-function withDetails(message: string): string {
+export function withDetails(message: string): string {
   return `${message}\n\nTechnical details were saved to: ${logFilePath()}`
 }
 
@@ -209,7 +209,7 @@ export function loadSteps(folder: string): StepsResult {
   return { kind: 'loaded', loaded: describeLoaded(folder, result.project, result.warnings) }
 }
 
-function describeLoaded(folder: string, project: ProjectFile, warnings: string[]): LoadedProject {
+export function describeLoaded(folder: string, project: ProjectFile, warnings: string[]): LoadedProject {
   const missingScreenshots = project.steps
     .filter((s) => !existsSync(join(folder, ...s.screenshot.split('/'))))
     .map((s) => s.id)

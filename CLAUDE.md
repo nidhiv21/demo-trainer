@@ -7,7 +7,8 @@ Windows desktop app (Electron + TypeScript + React) that turns screen-recorded d
   - No paid APIs, paid services or API keys.
   - No internet calls while the app runs.
   - Only free, open-source dependencies. Check a package's licence before adding it.
-  - **One exception: Google Gemini for Auto-write (Phase 7).** It is optional and **off by default** (the AI provider starts as "None"). It uses only the **user's own free API key**, pasted in Settings. Never bundle a key, and never store it in the project folder. The app **asks before sending** anything online: a privacy note, then "I understand, send". This is the only internet call the app may make. Everything else, including Ollama, stays offline.
+  - **One exception: Google Gemini for Auto-write (Phase 7).** It is optional and **off by default**. The only AI providers are "None" (the default) and "Google Gemini". It uses only a **free API key pasted in Settings** (the user's own, or one a colleague shared with them). Never bundle a key, never put one in the code or git, and never store it in the project folder. The app **asks before sending** anything online, every time: a privacy note, then "I understand, send". This is the only internet call the app may make. Everything else stays offline.
+- **Nothing to install.** The app must work the same on anyone's Windows PC without installing anything. Don't add features that need another program installed (no local AI tools such as Ollama).
 - **project.json is the single source of truth.**
   - The editor changes only project.json.
   - The MP4, PPTX and DOCX are always rebuilt from it, never edited directly.

@@ -162,3 +162,20 @@ button:disabled { cursor: not-allowed; }
 .voice-option input { margin-top: 4px; }
 .voice-option.chosen { border-color: #2563eb; background: #eff6ff; }
 .voice-option.unavailable { cursor: not-allowed; opacity: 0.6; }
+
+/* Auto-write and Settings (Phase 7) */
+.home-header { position: relative; }
+.settings-button { margin-left: auto; }
+.home-header .settings-button { position: absolute; top: 0; right: 0; }
+.big-buttons.three { grid-template-columns: 1fr 1fr 1fr; }
+.ai-choice { margin: 0; padding: 10px 14px 14px; border: 1px solid #d1d5db; border-radius: 10px; background: white; display: flex; flex-direction: column; gap: 10px; }
+.ai-choice legend { font-weight: 600; font-size: 14px; color: #4b5563; padding: 0 4px; }
+.key-row { display: flex; align-items: center; gap: 10px; }
+.key-row input, .key-row select { flex: 1; min-width: 0; font-family: inherit; font-size: 15px; padding: 7px 9px; border: 1px solid #d1d5db; border-radius: 6px; }
+.key-row .field-label { font-size: 14px; font-weight: 600; color: #4b5563; min-width: 50px; }
+.help-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.help-steps code { background: #f3f4f6; padding: 1px 6px; border-radius: 4px; font-family: Consolas, monospace; }
+.link-button { border: none; background: none; padding: 0; color: #2563eb; text-decoration: underline; font: inherit; cursor: pointer; }
+.consent-list { margin: 0; padding-left: 22px; }
+.help-box { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 8px; background: #f9fafb; border: 1px solid #e5e7eb; }
+.advanced summary { cursor: pointer; color: #4b5563; font-size: 14px; margin-bottom: 8px; }

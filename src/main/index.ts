@@ -2,6 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { IPC, type RecorderState } from '@shared/api'
 import { evenCaptureRect, type Rect } from '@shared/recording'
+import { aiSettingsForScreen, changeAiSettings, removeGeminiKey, saveGeminiKey } from './ai'
+import { autoWrite } from './autoWrite'
 import { EXPORT_FILES, exportPath, exportProject } from './exports'
 import { findFfmpeg } from './ffmpeg'
 import { log, logFilePath } from './log'
@@ -28,6 +30,11 @@ let toolbarWindow: BrowserWindow | null = null
 let unsavedChanges = false
 
 const TOOLBAR_SIZE = { width: 240, height: 64 }
+
+/** The only web pages the app opens (in the user's own browser). */
+const HELP_PAGES = {
+  'gemini-key': 'https://aistudio.google.com/apikey'
+} as const
 
 function loadScreen(win: BrowserWindow, screenName: 'home' | 'toolbar'): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
@@ -236,6 +243,17 @@ function registerIpc(): void {
   ipcMain.on(IPC.stopMicMeter, () => levelMeter.stop())
   ipcMain.handle(IPC.getSpeechStatus, () => speechStatus())
   ipcMain.handle(IPC.chooseSpeechModel, () => chooseSpeechModel(mainWindow))
+  ipcMain.handle(IPC.getAiSettings, () => aiSettingsForScreen())
+  ipcMain.handle(IPC.setAiSettings, (_e, change: unknown) => changeAiSettings(change))
+  ipcMain.handle(IPC.saveGeminiKey, (_e, key: unknown) => saveGeminiKey(key))
+  ipcMain.handle(IPC.removeGeminiKey, () => removeGeminiKey())
+  ipcMain.handle(IPC.openHelpPage, async () => {
+    const url = HELP_PAGES['gemini-key']
+    await shell.openExternal(url).catch((err: unknown) => log(`Could not open ${url}`, err))
+  })
+  ipcMain.handle(IPC.autoWrite, (_e, folder: string, replace: unknown, consent: unknown) =>
+    safely('auto-writing the steps', () => autoWrite(folder, replace === true, consent === true))
+  )
   ipcMain.handle(IPC.openExport, async (_e, folder: string, requested: unknown) => {
     const what = EXPORT_FILES.find((f) => f === requested) ?? 'folder'
     const target = exportPath(folder, what)
