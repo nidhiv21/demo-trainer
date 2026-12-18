@@ -72,6 +72,28 @@ export function Home(): React.JSX.Element {
     )
   }
   const goHome = (): void => setView({ kind: 'home' })
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState<string | null>(null)
+  // Import Word/PPT: a new project from an existing guide, then straight to the editor.
+  const importGuide = (): void => {
+    setPickError(null)
+    setImportError(null)
+    setImporting(true)
+    void window.demoTrainer.importGuide().then(
+      (result) => {
+        setImporting(false)
+        if (result.kind === 'loaded') {
+          const n = result.loaded.project.steps.length
+          const intro = `Imported ${n} ${n === 1 ? 'step' : 'steps'} from ${result.loaded.project.imported_from ?? 'the file'}. The red box is hidden on every step: to show one, click "Move / resize highlight" and place it. Check the text, then click Save.`
+          setView({ kind: 'steps', loaded: { ...result.loaded, warnings: [intro, ...result.notes, ...result.loaded.warnings] } })
+        } else if (result.kind === 'error') setImportError(result.message)
+      },
+      () => {
+        setImporting(false)
+        setImportError('Demo Trainer did not answer. Restart Demo Trainer and try again.')
+      }
+    )
+  }
 
   if (view.kind === 'source') {
     return (
@@ -128,6 +150,11 @@ export function Home(): React.JSX.Element {
           <span className="label">Export</span>
           <span className="hint">Make the training video, Word guide and PowerPoint slides</span>
         </button>
+        <button className="big-button wide" disabled={busy || importing} onClick={importGuide}>
+          <span className="icon">📄</span>
+          <span className="label">{importing ? 'Importing…' : 'Import Word/PPT'}</span>
+          <span className="hint">Turn an existing Word guide (.docx) or PowerPoint (.pptx) with screenshots into steps, then make a video from it</span>
+        </button>
       </div>
 
       {pickError && (
@@ -139,6 +166,21 @@ export function Home(): React.JSX.Element {
               Choose another folder
             </button>
             <button className="small-button secondary" onClick={() => setPickError(null)}>
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
+      {importError && (
+        <div className="panel error">
+          <strong>The file couldn't be imported</strong>
+          <div className="message">{importError}</div>
+          <div className="panel-buttons">
+            <button className="small-button" onClick={importGuide}>
+              Choose another file
+            </button>
+            <button className="small-button secondary" onClick={() => setImportError(null)}>
               OK
             </button>
           </div>

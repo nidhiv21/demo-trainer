@@ -168,6 +168,10 @@ button:disabled { cursor: not-allowed; }
 .settings-button { margin-left: auto; }
 .home-header .settings-button { position: absolute; top: 0; right: 0; }
 .big-buttons.three { grid-template-columns: 1fr 1fr 1fr; }
+.big-button.wide { grid-column: 1 / -1; min-height: 0; }
+.import-panel { margin-top: 12px; }
+.box-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: #374151; cursor: pointer; }
+.box-toggle input { width: 16px; height: 16px; }
 .ai-choice { margin: 0; padding: 10px 14px 14px; border: 1px solid #d1d5db; border-radius: 10px; background: white; display: flex; flex-direction: column; gap: 10px; }
 .ai-choice legend { font-weight: 600; font-size: 14px; color: #4b5563; padding: 0 4px; }
 .key-row { display: flex; align-items: center; gap: 10px; }

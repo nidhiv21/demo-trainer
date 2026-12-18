@@ -36,6 +36,11 @@ export function deleteStep(project: ProjectFile, id: string): ProjectFile {
   return steps.length === project.steps.length ? project : { ...project, steps }
 }
 
+/** Shows or hides one step's red box (in the editor and every export). */
+export function setStepBoxShown(project: ProjectFile, id: string, shown: boolean): ProjectFile {
+  return { ...project, steps: project.steps.map((s) => (s.id === id ? { ...s, show_box: shown } : s)) }
+}
+
 export function setStepBox(project: ProjectFile, id: string, box: HighlightBox): ProjectFile {
   return { ...project, steps: project.steps.map((s) => (s.id === id ? { ...s, highlight_box: { ...box } } : s)) }
 }

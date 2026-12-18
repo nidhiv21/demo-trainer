@@ -23,10 +23,15 @@ export interface Step {
   start_time: number
   end_time: number
   needs_text: boolean
+  /** False hides the red box in the editor and every export. Missing means shown (older projects). */
+  show_box?: boolean
 }
 
 /** Which voice the training video uses: your own recorded voice, or the Windows (AI) voice. */
 export type VoiceSource = 'mine' | 'ai'
+
+/** Where the steps came from: a screen recording (the default) or an imported Word/PowerPoint guide. */
+export type ProjectSource = 'recording' | 'import'
 
 export interface ProjectFile {
   schema_version: 1
@@ -35,7 +40,21 @@ export interface ProjectFile {
   video: string
   /** Older project.json files don't have it; they count as "ai". */
   voice_source: VoiceSource
+  /** Missing means "recording". An imported project has no video ("video": ""). */
+  source?: ProjectSource
+  /** For imported projects: the file name it came from, e.g. "Guide.docx" (no folder). */
+  imported_from?: string
   steps: Step[]
+}
+
+/** True for a project made from a Word or PowerPoint guide (no recording). */
+export function isImported(project: Pick<ProjectFile, 'source'>): boolean {
+  return project.source === 'import'
+}
+
+/** True when the step's red box should be drawn. */
+export function boxShown(step: Pick<Step, 'show_box'>): boolean {
+  return step.show_box !== false
 }
 
 export const PROJECT_FILE = 'project.json'
@@ -144,8 +163,20 @@ export function validateProject(data: unknown): ValidationResult {
   }
   const title = typeof data.title === 'string' ? data.title : ''
   if (typeof data.title !== 'string') warnings.push('The project has no title.')
-  if (typeof data.video !== 'string' || !isSafeRelativePath(data.video)) {
+  let source: ProjectSource | undefined
+  if (data.source !== undefined) {
+    if (data.source === 'recording' || data.source === 'import') source = data.source
+    else problems.push(`"source" should be "recording" or "import", but it is ${JSON.stringify(data.source)}.`)
+  }
+  // An imported guide has no recording, so its "video" is empty.
+  const noVideoAllowed = source === 'import' && data.video === ''
+  if (!noVideoAllowed && (typeof data.video !== 'string' || !isSafeRelativePath(data.video))) {
     problems.push('"video" must be a path inside the project folder, such as "recording.mp4".')
+  }
+  let importedFrom: string | undefined
+  if (data.imported_from !== undefined) {
+    if (typeof data.imported_from === 'string') importedFrom = data.imported_from.split(/[\\/]/).pop()
+    else problems.push('"imported_from" must be text.')
   }
   let voiceSource: VoiceSource = 'ai'
   if (data.voice_source !== undefined) {
@@ -187,6 +218,7 @@ export function validateProject(data: unknown): ValidationResult {
     } else if ((box.w as number) <= 0 || (box.h as number) <= 0) {
       problems.push(`${where}: the highlight box width and height must be bigger than 0.`)
     }
+    if (raw.show_box !== undefined && typeof raw.show_box !== 'boolean') problems.push(`${where}: "show_box" must be true or false.`)
     if (!isFiniteNumber(raw.start_time) || !isFiniteNumber(raw.end_time)) {
       problems.push(`${where}: "start_time" and "end_time" must be numbers of seconds.`)
     } else if ((raw.start_time as number) < 0 || (raw.end_time as number) < (raw.start_time as number)) {
@@ -206,12 +238,23 @@ export function validateProject(data: unknown): ValidationResult {
       end_time: raw.end_time as number,
       needs_text: false
     }
+    if (typeof raw.show_box === 'boolean') step.show_box = raw.show_box
     step.needs_text = stepNeedsText(step)
     steps.push(step)
   })
 
   if (problems.length > 0) return { ok: false, problems }
-  return { ok: true, project: { schema_version: 1, title, video: data.video as string, voice_source: voiceSource, steps }, warnings }
+  const project: ProjectFile = {
+    schema_version: 1,
+    title,
+    video: data.video as string,
+    // An imported guide has no recording of your voice.
+    voice_source: source === 'import' ? 'ai' : voiceSource,
+    ...(source ? { source } : {}),
+    ...(importedFrom !== undefined ? { imported_from: importedFrom } : {}),
+    steps
+  }
+  return { ok: true, project, warnings }
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

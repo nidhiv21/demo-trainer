@@ -136,6 +136,21 @@ export type AutoWriteResult =
   | { kind: 'needs-consent'; screenshots: number; hasTranscript: boolean; model: string }
   | { kind: 'error'; message: string }
 
+/** Import Word/PPT: a new project made from a guide, plus notes about anything left out. */
+export type ImportResult =
+  | { kind: 'loaded'; loaded: LoadedProject; notes: string[] }
+  | { kind: 'cancelled' }
+  | { kind: 'error'; message: string }
+
+/** Tidy the text with AI: new text for the editor (not saved yet). */
+export type TidyResult =
+  | { kind: 'tidied'; project: ProjectFile; writtenBy: string }
+  /** Ask before anything is sent online. */
+  | { kind: 'needs-consent'; screenshots: number; model: string }
+  | { kind: 'error'; message: string }
+
+export type SaveZipResult = { kind: 'saved'; file: string } | { kind: 'cancelled' } | { kind: 'error'; message: string }
+
 export interface DemoTrainerApi {
   checkFfmpeg(): Promise<FfmpegStatus>
   getRecorderState(): Promise<RecorderState>
@@ -193,6 +208,17 @@ export interface DemoTrainerApi {
    * Falls back to Quick steps when the AI can't be used.
    */
   autoWrite(folder: string, replace: boolean, consent: boolean): Promise<AutoWriteResult>
+  /** Import Word/PPT: asks for a .docx or .pptx and turns it into a new project folder. */
+  importGuide(): Promise<ImportResult>
+  /**
+   * Gemini rewrites an imported project's titles, instructions and voice text.
+   * Asks first (needs-consent). Returns the new project for the editor; nothing is saved.
+   */
+  tidyText(folder: string, project: ProjectFile, consent: boolean): Promise<TidyResult>
+  /** Packs training.mp4, guide.docx and slides.pptx into one zip (asks where to save it). */
+  saveExportsZip(folder: string): Promise<SaveZipResult>
+  /** Shows the zip that was just saved, in File Explorer. */
+  showSavedZip(): Promise<void>
 }
 
 export const IPC = {
@@ -228,5 +254,9 @@ export const IPC = {
   saveGeminiKey: 'ai:gemini-key-save',
   removeGeminiKey: 'ai:gemini-key-remove',
   openHelpPage: 'app:open-help-page',
-  autoWrite: 'project:auto-write'
+  autoWrite: 'project:auto-write',
+  importGuide: 'project:import-guide',
+  tidyText: 'project:tidy-text',
+  saveExportsZip: 'export:save-zip',
+  showSavedZip: 'export:show-zip'
 } as const

@@ -1,26 +1,30 @@
 // Video export: rebuilds exports/training.mp4 and exports/training.srt from the
 // saved project.json, the recording and each step's Windows voice.
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Size } from '@shared/exportLayout'
 import { MY_VOICE_FILE } from '@shared/microphone'
-import { parseJsonText, type ProjectFile } from '@shared/project'
+import { isImported, parseJsonText, type ProjectFile } from '@shared/project'
 import { checkTranscript, TRANSCRIPT_FILE, transcriptCues } from '@shared/transcript'
 import { parseFfmpegDuration } from '@shared/recording'
 import {
   buildMyVoiceTimeline,
+  buildSlideshowFilter,
+  buildSlideshowTimeline,
   buildSrt,
   buildTimeline,
   buildVideoFilter,
   filterScriptArgs,
   parseProgressSeconds,
   parseVideoSize,
+  SLIDESHOW_SIZE,
   SRT_FILE,
   stepTextCues,
   type Cue,
   type Timeline
 } from '@shared/videoTimeline'
+import type { StepImages } from './exportDocs'
 import { findFfmpeg } from './ffmpeg'
 import { log } from './log'
 import { transcribe } from './speech'
@@ -143,9 +147,16 @@ async function planWithMyVoice(folder: string, project: ProjectFile, duration: n
   return { ok: true, timeline: buildMyVoiceTimeline(project.steps, duration, cues), voiceFiles: [voicePath] }
 }
 
-export async function exportVideo(folder: string, outDir: string, project: ProjectFile, onProgress: VideoProgress): Promise<VideoExportResult> {
+export async function exportVideo(
+  folder: string,
+  outDir: string,
+  project: ProjectFile,
+  images: StepImages,
+  onProgress: VideoProgress
+): Promise<VideoExportResult> {
   const ffmpeg = await findFfmpeg()
   if (!ffmpeg.ok) return { ok: false, message: ffmpeg.message }
+  if (isImported(project)) return exportSlideshow(ffmpeg.path, ffmpeg.version, folder, outDir, project, images, onProgress)
 
   const video = join(folder, ...project.video.split('/'))
   if (!existsSync(video)) {
@@ -223,6 +234,18 @@ export async function exportVideo(folder: string, outDir: string, project: Proje
   log(`Video export: ${timeline.pieces.length} pieces, ${timeline.voices.length} voices, ${timeline.duration}s`)
   const result = await runFfmpeg(ffmpeg.path, args, outDir, timeline.duration, (f) => onProgress('video', f))
   rmSync(filterPath, { force: true })
+  return finishVideo(result, args, tempVideo, outDir, onProgress, warnings)
+}
+
+/** After FFmpeg: swap the new video in, or explain what went wrong. */
+function finishVideo(
+  result: { ok: boolean; stderr: string },
+  args: string[],
+  tempVideo: string,
+  outDir: string,
+  onProgress: VideoProgress,
+  warnings: string[]
+): VideoExportResult {
   if (!result.ok) {
     log('Video export: FFmpeg failed', { args, stderr: result.stderr })
     rmSync(tempVideo, { force: true })
@@ -243,4 +266,105 @@ export async function exportVideo(folder: string, outDir: string, project: Proje
   }
   onProgress('video', 1)
   return { ok: true, warnings }
+}
+
+const SLIDES_DIR = 'slideshow.tmp'
+
+/**
+ * Phase 9, imported guides: a slideshow. Each step's picture (with its red box, when shown)
+ * stays on screen while its Windows voice reads the voice text, with subtitles, then the next.
+ */
+async function exportSlideshow(
+  ffmpegPath: string,
+  ffmpegVersion: string,
+  folder: string,
+  outDir: string,
+  project: ProjectFile,
+  images: StepImages,
+  onProgress: VideoProgress
+): Promise<VideoExportResult> {
+  const warnings: string[] = []
+  onProgress('voices', 0)
+  const voiced = await ensureVoices(folder, project.steps)
+  if (!voiced.ok) return { ok: false, message: voiced.message }
+  const durations = new Map([...voiced.voices].map(([id, v]) => [id, v.duration]))
+  const timeline = buildSlideshowTimeline(project.steps, durations)
+  const silent = project.steps.filter((s) => !durations.has(s.id)).length
+  if (silent > 0) {
+    warnings.push(`${silent} ${silent === 1 ? 'step has' : 'steps have'} no voice text, so ${silent === 1 ? 'its picture is' : 'their pictures are'} shown for a few seconds with no voice.`)
+  }
+  onProgress('voices', 1)
+
+  const srtPath = join(outDir, SRT_FILE)
+  const slidesDir = join(outDir, SLIDES_DIR)
+  try {
+    writeFileSync(`${srtPath}.tmp`, buildSrt(timeline.cues), 'utf8')
+    renameSync(`${srtPath}.tmp`, srtPath)
+    rmSync(slidesDir, { recursive: true, force: true })
+    mkdirSync(slidesDir, { recursive: true })
+  } catch (err) {
+    log(`Slideshow: could not write ${srtPath} or ${slidesDir}`, err)
+    rmSync(`${srtPath}.tmp`, { force: true })
+    return { ok: false, message: plainWriteError(err, SRT_FILE) }
+  }
+
+  // One input per slide: the picture (looped for its duration), or plain white if it is missing.
+  const inputs: string[] = []
+  for (const [i, slide] of timeline.slides.entries()) {
+    const image = images.get(slide.stepId)
+    const seconds = slide.duration.toFixed(3)
+    if (image) {
+      const file = join(slidesDir, `slide_${String(i + 1).padStart(3, '0')}.png`)
+      writeFileSync(file, image.highlightedPng)
+      inputs.push('-loop', '1', '-framerate', String(30), '-t', seconds, '-i', file)
+    } else {
+      inputs.push('-f', 'lavfi', '-t', seconds, '-i', `color=c=white:s=${SLIDESHOW_SIZE.width}x${SLIDESHOW_SIZE.height}:r=30`)
+    }
+  }
+  const voiceFiles = timeline.voices.map((v) => join(folder, ...voiced.voices.get(v.stepId)!.file.split('/')))
+  const filterPath = join(outDir, FILTER_FILE)
+  const tempVideo = join(outDir, TEMP_VIDEO)
+  writeFileSync(filterPath, buildSlideshowFilter(timeline, SLIDESHOW_SIZE, timeline.cues.length > 0), 'utf8')
+  const args = [
+    '-hide_banner',
+    '-y',
+    '-nostdin',
+    ...inputs,
+    '-f',
+    'lavfi',
+    '-i',
+    'anullsrc=r=48000:cl=stereo',
+    ...voiceFiles.flatMap((f) => ['-i', f]),
+    ...filterScriptArgs(ffmpegVersion, FILTER_FILE),
+    '-map',
+    '[vout]',
+    '-map',
+    '[aout]',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'veryfast',
+    '-crf',
+    '22',
+    '-tune',
+    'stillimage',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '160k',
+    '-movflags',
+    '+faststart',
+    '-t',
+    timeline.duration.toFixed(3),
+    '-progress',
+    'pipe:1',
+    '-nostats',
+    tempVideo
+  ]
+  onProgress('video', 0)
+  log(`Slideshow export: ${timeline.slides.length} slides, ${timeline.voices.length} voices, ${timeline.duration}s`)
+  const result = await runFfmpeg(ffmpegPath, args, outDir, timeline.duration, (f) => onProgress('video', f))
+  rmSync(filterPath, { force: true })
+  rmSync(slidesDir, { recursive: true, force: true })
+  return finishVideo(result, args, tempVideo, outDir, onProgress, warnings)
 }

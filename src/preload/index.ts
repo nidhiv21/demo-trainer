@@ -42,6 +42,10 @@ const api: DemoTrainerApi = {
   removeGeminiKey: () => ipcRenderer.invoke(IPC.removeGeminiKey),
   openHelpPage: (page) => ipcRenderer.invoke(IPC.openHelpPage, page),
   autoWrite: (folder, replace, consent) => ipcRenderer.invoke(IPC.autoWrite, folder, replace, consent),
+  importGuide: () => ipcRenderer.invoke(IPC.importGuide),
+  tidyText: (folder, project, consent) => ipcRenderer.invoke(IPC.tidyText, folder, project, consent),
+  saveExportsZip: (folder) => ipcRenderer.invoke(IPC.saveExportsZip, folder),
+  showSavedZip: () => ipcRenderer.invoke(IPC.showSavedZip),
   onRecorderState: (callback) => {
     const listener = (_e: IpcRendererEvent, state: RecorderState): void => callback(state)
     ipcRenderer.on(IPC.recorderState, listener)

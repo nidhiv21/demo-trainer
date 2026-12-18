@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import { join } from 'node:path'
 import type { ExportFileName, ExportProgress, ExportResult } from '@shared/api'
 import { drawBoxOnPixels, highlightThickness } from '@shared/exportLayout'
-import type { ProjectFile } from '@shared/project'
+import { boxShown, type ProjectFile } from '@shared/project'
 import { buildGuideDocx, buildSlidesPptx, type StepImages } from './exportDocs'
 import { exportVideo, VIDEO_FILE } from './exportVideo'
 import { log, logFilePath } from './log'
@@ -31,10 +31,15 @@ function prepareImages(folder: string, project: ProjectFile): StepImages {
     }
     const { width, height } = image.getSize()
     // Electron gives raw pixels in BGRA order on Windows.
+    const plainPng = image.toPNG()
+    if (!boxShown(step)) {
+      images.set(step.id, { plainPng, highlightedPng: plainPng, width, height })
+      continue
+    }
     const pixels = Buffer.from(image.toBitmap())
     drawBoxOnPixels(pixels, { width, height }, step.highlight_box, highlightThickness({ width, height }), HIGHLIGHT_RED, 'bgra')
     const highlighted = nativeImage.createFromBitmap(pixels, { width, height })
-    images.set(step.id, { plainPng: image.toPNG(), highlightedPng: highlighted.toPNG(), width, height })
+    images.set(step.id, { plainPng, highlightedPng: highlighted.toPNG(), width, height })
   }
   return images
 }
@@ -118,7 +123,7 @@ export async function exportProject(folder: string, onProgress: (p: ExportProgre
   onProgress({ stage: 'documents', fraction: 1 })
 
   // The video: voices first (only new or changed ones are made), then FFmpeg.
-  const video = await exportVideo(folder, outDir, project, (stage, fraction) => onProgress({ stage, fraction }))
+  const video = await exportVideo(folder, outDir, project, images, (stage, fraction) => onProgress({ stage, fraction }))
   if (video.ok) {
     made.push(VIDEO_FILE, 'training.srt')
     warnings.push(...video.warnings)

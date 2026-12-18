@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ExportFileName, ExportProgress, ExportResult, LoadedProject } from '@shared/api'
+import type { AiSettings, ExportFileName, ExportProgress, ExportResult, LoadedProject, SaveZipResult, TidyResult } from '@shared/api'
 import {
   deleteStep,
   dragBox,
@@ -8,11 +8,12 @@ import {
   projectsDiffer,
   screenToImage,
   setStepBox,
+  setStepBoxShown,
   setStepText,
   type BoxHandle,
   type TextField
 } from '@shared/editor'
-import { TEXT_HINTS, type HighlightBox, type ProjectFile, type Step, type VoiceSource } from '@shared/project'
+import { boxShown, isImported, TEXT_HINTS, type HighlightBox, type ProjectFile, type Step, type VoiceSource } from '@shared/project'
 import { formatClock } from '@shared/recording'
 import { withTimeLimit } from '@shared/timeLimit'
 
@@ -47,7 +48,15 @@ export function StepEditor({
   const [dragOver, setDragOver] = useState<number | null>(null)
   const [exportStage, setExportStage] = useState<ExportStage>({ kind: 'none' })
   const [openError, setOpenError] = useState<string | null>(null)
+  const [zip, setZip] = useState<SaveZipResult | 'working' | null>(null)
+  const saveZip = (): void => {
+    setZip('working')
+    void window.demoTrainer.saveExportsZip(folder).then(setZip, () =>
+      setZip({ kind: 'error', message: 'Demo Trainer did not answer while saving the zip. Click Save as zip again.' })
+    )
+  }
 
+  const imported = isImported(project)
   const missing = new Set(loaded.missingScreenshots)
   const unsaved = projectsDiffer(project, saved)
   const needText = project.steps.filter((s) => s.needs_text).length
@@ -100,6 +109,7 @@ export function StepEditor({
 
   // Export: always made from the saved project.json, so save first; then warn about empty text.
   const runExport = async (): Promise<void> => {
+    setZip(null)
     setExportStage({ kind: 'working', progress: { stage: 'documents', fraction: 0 } })
     setOpenError(null)
     const stopListening = window.demoTrainer.onExportProgress((progress) =>
@@ -183,9 +193,12 @@ export function StepEditor({
         }}
         onExportAnyway={() => void runExport()}
         onOpen={openExport}
+        zip={zip}
+        onSaveZip={saveZip}
         onClose={() => {
           setExportStage({ kind: 'none' })
           setOpenError(null)
+          setZip(null)
         }}
       />
 
@@ -251,13 +264,18 @@ export function StepEditor({
       <p className="editor-help">
         Type in the boxes to change the text. Use ▲ ▼ or drag the ⠿ handle to change the order. Click a screenshot to move or resize the
         red highlight box. Click <strong>Save</strong> when you're done.
+        {imported && ' The video is a slideshow: each picture is shown while the voice reads its text, in the order of the steps here.'}
       </p>
 
-      <VoiceChoice
-        value={project.voice_source}
-        hasMyVoice={loaded.hasMyVoice}
-        onChange={(voice_source) => change({ ...project, voice_source })}
-      />
+      {imported ? (
+        <TidyPanel folder={folder} project={project} onTidied={(next) => change(next)} />
+      ) : (
+        <VoiceChoice
+          value={project.voice_source}
+          hasMyVoice={loaded.hasMyVoice}
+          onChange={(voice_source) => change({ ...project, voice_source })}
+        />
+      )}
 
       {warnings.length > 0 && (
         <div className="panel warning">
@@ -321,21 +339,29 @@ export function StepEditor({
               <div className="step-picture">
                 <Thumbnail
                   url={missing.has(step.id) ? null : assetBase + step.screenshot}
-                  box={step.highlight_box}
+                  box={boxShown(step) ? step.highlight_box : null}
                   onClick={missing.has(step.id) ? undefined : () => setEditingBox(step.id)}
                 />
                 {!missing.has(step.id) && (
                   <button className="small-button secondary thin" onClick={() => setEditingBox(step.id)}>
-                    ✎ Move / resize highlight
+                    ✎ {boxShown(step) ? 'Move / resize highlight' : 'Place the red box'}
                   </button>
+                )}
+                {imported && (
+                  <label className="box-toggle" title="Untick to leave the red box out of the video, guide and slides for this step">
+                    <input type="checkbox" checked={boxShown(step)} onChange={(e) => change(setStepBoxShown(project, step.id, e.target.checked))} />
+                    Show red box
+                  </label>
                 )}
               </div>
 
               <div className="step-text">
                 <div className="step-head">
-                  <span className="step-time">
-                    {formatClock(step.start_time)} – {formatClock(step.end_time)} in the video
-                  </span>
+                  {!imported && (
+                    <span className="step-time">
+                      {formatClock(step.start_time)} – {formatClock(step.end_time)} in the video
+                    </span>
+                  )}
                   {step.needs_text && <span className="badge needs-text">Needs text</span>}
                 </div>
                 <TextInput step={step} field="title" label="Title" onChange={(f, v) => change(setStepText(project, step.id, f, v))} />
@@ -395,7 +421,8 @@ export function StepEditor({
           box={boxStep.highlight_box}
           title={`Step ${project.steps.indexOf(boxStep) + 1}: ${boxStep.title.trim() || 'highlight box'}`}
           onDone={(box) => {
-            change(setStepBox(project, boxStep.id, box))
+            // Placing the box shows it (imported steps start with it hidden).
+            change(setStepBoxShown(setStepBox(project, boxStep.id, box), boxStep.id, true))
             setEditingBox(null)
           }}
           onCancel={() => setEditingBox(null)}
@@ -411,6 +438,8 @@ function ExportPanel({
   onSaveAndExport,
   onExportAnyway,
   onOpen,
+  zip,
+  onSaveZip,
   onClose
 }: {
   stage: ExportStage
@@ -418,6 +447,8 @@ function ExportPanel({
   onSaveAndExport: () => void
   onExportAnyway: () => void
   onOpen: (what: ExportFileName | 'folder') => void
+  zip: SaveZipResult | 'working' | null
+  onSaveZip: () => void
   onClose: () => void
 }): React.JSX.Element | null {
   switch (stage.kind) {
@@ -511,6 +542,16 @@ function ExportPanel({
             <div key={w}>⚠ {w}</div>
           ))}
           {openError && <div className="message">✖ {openError}</div>}
+          {zip === 'working' && <div>Making the zip… The video can take a moment.</div>}
+          {zip !== null && zip !== 'working' && zip.kind === 'saved' && (
+            <div>
+              ✔ Zip saved: <span className="path">{zip.file}</span>{' '}
+              <button className="link-button" onClick={() => void window.demoTrainer.showSavedZip()}>
+                Show it in File Explorer
+              </button>
+            </div>
+          )}
+          {zip !== null && zip !== 'working' && zip.kind === 'error' && <div className="message">✖ {zip.message}</div>}
           <div className="panel-buttons wrap">
             {madeVideo && (
               <button className="small-button" onClick={() => onOpen('training.mp4')}>
@@ -527,6 +568,14 @@ function ExportPanel({
                 Open the PowerPoint slides
               </button>
             )}
+            <button
+              className="small-button"
+              disabled={zip === 'working'}
+              onClick={onSaveZip}
+              title="Pack the training video, Word guide and PowerPoint slides into one zip file, ready to send"
+            >
+              🗜 Save as zip
+            </button>
             <button className="small-button secondary" onClick={() => onOpen('folder')}>
               Open the exports folder
             </button>
@@ -699,7 +748,8 @@ function TextInput({
   )
 }
 
-function Thumbnail({ url, box, onClick }: { url: string | null; box: HighlightBox; onClick?: () => void }): React.JSX.Element {
+/** A screenshot with its red box (`box` is null when the box is hidden). */
+function Thumbnail({ url, box, onClick }: { url: string | null; box: HighlightBox | null; onClick?: () => void }): React.JSX.Element {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const [broken, setBroken] = useState(false)
   if (!url || broken) return <div className="thumb missing">Screenshot missing</div>
@@ -712,7 +762,7 @@ function Thumbnail({ url, box, onClick }: { url: string | null; box: HighlightBo
         onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
         onError={() => setBroken(true)}
       />
-      {size && <div className="thumb-box" style={boxStyle(box, size)} />}
+      {size && box && <div className="thumb-box" style={boxStyle(box, size)} />}
     </div>
   )
 }
@@ -829,6 +879,98 @@ function BoxEditor({
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * Imported guides: "Tidy the text with AI" (Gemini only). Asks before anything is sent,
+ * every time. The new text appears as unsaved changes, so it can be checked first.
+ */
+function TidyPanel({ folder, project, onTidied }: { folder: string; project: ProjectFile; onTidied: (project: ProjectFile) => void }): React.JSX.Element {
+  const [ai, setAi] = useState<AiSettings | null>(null)
+  const [state, setState] = useState<'idle' | 'working' | Extract<TidyResult, { kind: 'needs-consent' }>>('idle')
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  useEffect(() => {
+    void window.demoTrainer.getAiSettings().then(setAi, () => setAi(null))
+  }, [])
+  const ready = ai?.provider === 'gemini' && ai.hasGeminiKey
+
+  const run = (consent: boolean): void => {
+    setMessage(null)
+    setState(consent ? 'working' : 'idle')
+    void window.demoTrainer.tidyText(folder, project, consent).then(
+      (r) => {
+        if (r.kind === 'needs-consent') setState(r)
+        else {
+          setState('idle')
+          if (r.kind === 'tidied') {
+            onTidied(r.project)
+            setMessage({
+              ok: true,
+              text: `The text was rewritten by AI (${r.writtenBy}). Read each step and fix anything that isn't right, then click Save. To undo it, go back without saving.`
+            })
+          } else setMessage({ ok: false, text: r.message })
+        }
+      },
+      () => {
+        setState('idle')
+        setMessage({ ok: false, text: 'Demo Trainer did not answer. Try again. If it keeps happening, restart Demo Trainer.' })
+      }
+    )
+  }
+
+  return (
+    <div className="panel import-panel">
+      <strong>
+        Imported from {project.imported_from ?? 'a Word or PowerPoint file'}
+      </strong>
+      {ready ? (
+        <>
+          <div>The text below is copied from the file as it was. Google Gemini can rewrite it into clear titles, instructions and voice lines.</div>
+          <div className="panel-buttons">
+            <button className="small-button" disabled={state !== 'idle'} onClick={() => run(false)}>
+              ✨ Tidy the text with AI
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="muted-text">
+          The text below is copied from the file as it was. To have AI tidy it, set up Google Gemini in Settings on the start screen. Or just edit
+          it here.
+        </div>
+      )}
+      {state === 'working' && (
+        <div>
+          <strong>Google Gemini is tidying the text…</strong> This usually takes under a minute. Please wait.
+          <progress />
+        </div>
+      )}
+      {typeof state === 'object' && (
+        <div className="panel warning">
+          <strong>Send these steps to Google?</strong>
+          <div>Tidy the text with Google Gemini ({state.model}) sends these over the internet to Google:</div>
+          <ul className="consent-list">
+            <li>
+              {state.screenshots} {state.screenshots === 1 ? 'screenshot' : 'screenshots'} (one per step)
+            </li>
+            <li>the text of every step and the demo title</li>
+          </ul>
+          <div>
+            On the free tier, <strong>Google may use this to improve its products</strong>. Don&apos;t use it if the screens or text show private,
+            customer or company-confidential data: edit the text yourself instead.
+          </div>
+          <div className="panel-buttons">
+            <button className="small-button" onClick={() => run(true)}>
+              I understand, send
+            </button>
+            <button className="small-button secondary" onClick={() => setState('idle')}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {message && <div className={message.ok ? '' : 'message'}>{message.ok ? '✔' : '✖'} {message.text}</div>}
     </div>
   )
 }

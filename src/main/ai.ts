@@ -14,7 +14,7 @@ import { readSettings, updateSettings } from './settings'
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'
 export const GEMINI_TIMEOUT_MS = 3 * 60 * 1000
 
-/** One image for the AI: which click it belongs to and the JPEG bytes as base64. */
+/** One image for the AI: which click (or step) number it belongs to and the JPEG bytes as base64. */
 export interface AiImage {
   click: number
   jpegBase64: string
@@ -105,11 +105,12 @@ async function fetchWithLimit(url: string, init: RequestInit, ms: number, timeou
 
 // ---------- Gemini ----------
 
-export async function askGemini(model: string, prompt: string, images: AiImage[]): Promise<string> {
+/** `label` names each image in the request: "Click 3:" for Auto-write, "Step 3:" for Tidy. */
+export async function askGemini(model: string, prompt: string, images: AiImage[], label = 'Click'): Promise<string> {
   const key = readGeminiKey()
   const parts: unknown[] = [{ text: prompt }]
   for (const img of images) {
-    parts.push({ text: `Click ${img.click}:` })
+    parts.push({ text: `${label} ${img.click}:` })
     parts.push({ inline_data: { mime_type: 'image/jpeg', data: img.jpegBase64 } })
   }
   let res: Response

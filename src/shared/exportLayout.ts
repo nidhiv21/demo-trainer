@@ -113,3 +113,15 @@ export function stepCountText(count: number): string {
 function clamp(n: number, min: number, max: number): number {
   return Math.min(Math.max(n, min), Math.max(min, max))
 }
+
+/** The suggested name for "Save as zip": the demo title made safe for Windows, e.g. "How to save a file - training.zip". */
+export function zipFileName(title: string): string {
+  const safe = title
+    .replace(/[<>:"/\\|?*\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/, '')
+    .slice(0, 80)
+    .trim()
+  return `${safe || 'Training'} - training.zip`
+}

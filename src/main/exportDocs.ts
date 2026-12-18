@@ -3,7 +3,7 @@
 import { AlignmentType, Document, HeadingLevel, ImageRun, Packer, Paragraph, TextRun } from 'docx'
 import PptxGenJS from 'pptxgenjs'
 import { boxOnPlacedImage, exportDocumentTitle, exportStepHeading, fitImageInArea, fitPixels, stepCountText } from '@shared/exportLayout'
-import type { ProjectFile } from '@shared/project'
+import { boxShown, type ProjectFile } from '@shared/project'
 
 /** One step's screenshot, ready for the exports. */
 export interface StepImage {
@@ -96,7 +96,7 @@ export async function buildSlidesPptx(project: ProjectFile, images: StepImages):
       })
       // A separate rectangle, so it can be moved or resized in PowerPoint.
       const box = boxOnPlacedImage(step.highlight_box, image, placed)
-      if (box.w > 0 && box.h > 0) {
+      if (boxShown(step) && box.w > 0 && box.h > 0) {
         slide.addShape(pptx.ShapeType.rect, {
           ...box,
           fill: { type: 'none' },

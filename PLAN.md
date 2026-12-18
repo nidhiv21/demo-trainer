@@ -24,7 +24,7 @@ Earlier decisions:
 ## 1. How the app works
 
 ### The main window
-Four big buttons:
+Four big buttons (plus **Import Word/PPT** from Phase 9):
 
 | Button | What it does |
 |---|---|
@@ -32,6 +32,7 @@ Four big buttons:
 | **Quick steps / Load steps** | Makes steps from the clicks, or loads steps written by `/process-demo` |
 | **Open project** | Opens a saved demo folder (also one a colleague sent you) |
 | **Export** | Creates the MP4, PPTX and DOCX |
+| **Import Word/PPT** (Phase 9) | Turns an existing .docx or .pptx guide into a new project |
 
 ### Recording
 - **FFmpeg** records the main monitor to `recording.mp4`.
@@ -231,6 +232,21 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 
 **Why a zip folder and not a single .exe:** a single-file "portable" exe unpacks itself to a temp folder every time it starts. That is slow, and antivirus tools often flag it. A zip folder starts instantly and is just as easy.
 
+### Phase 9: Import an existing Word or PowerPoint guide
+- An **"Import Word/PPT"** button on the start screen. It accepts **.docx** and **.pptx** only. For old **.doc** or **.ppt** files, a plain message asks you to open the file in Word or PowerPoint and use **Save As** to save it as .docx or .pptx first.
+- The file is read inside the app (it is a zip of XML files, read with JSZip, which the app already ships for PowerPoint export). It's free, needs nothing installed and goes nowhere on the internet. It becomes a **new project folder** in `DemoTrainer\Projects`, named like `2026-12-18_1030_import`:
+  - **PowerPoint:** each slide that has a picture becomes one step. The biggest picture on the slide is the screenshot, the slide title becomes the step title, the other slide text becomes the instruction, and the **speaker notes** become the voice text. When a slide has no notes, its instruction is used as the voice text. Slides without a picture (such as a title slide) are skipped; the first slide's title becomes the demo title.
+  - **Word:** each screenshot plus the text around it becomes one step. Text before a screenshot belongs to it. When a heading appears between two screenshots, the text before that heading belongs to the screenshot above. The first heading of a chunk (or else its first short line) becomes the title, and the rest becomes the instruction and the voice text. Tiny pictures (icons, logos) are ignored. The document's Title becomes the demo title.
+  - Pictures are saved as `screenshots/image_001.png`, `image_002.png` and so on (relative paths, as always). Pictures Windows can't read (for example old .emf drawings) are skipped, with a note.
+- project.json gets `"source": "import"` and `"imported_from": "<file name>"`. An imported project has **no recording** (`"video": ""`) and always uses the Windows voice.
+- **Red box:** imported steps have no click data, so each step's box starts **hidden** (`"show_box": false` on the step), placed in the centre. In the editor, each step has a **"Show red box"** tick box. Placing the box with "Move / resize highlight" turns it on. Hidden boxes are left out of the video, Word guide and slides. Older project.json files without `show_box` show the box, as before.
+- **Tidy the text with AI:** if Gemini is set up (Phase 7), the editor of an imported project offers **"Tidy the text with AI"**. It writes proper titles, instructions and voice lines from the imported text and the screenshots, and keeps the steps, their order and their pictures. It shows the **same privacy note** as Auto-write, and you must click **"I understand, send"** every time. The new text appears in the editor as unsaved changes, so you can read it and then click Save (or go back without saving). If it fails, nothing changes and a plain message says why. Without Gemini, the imported text stays as it is.
+- **Video for imported projects: a slideshow.** Each screenshot is shown (with its red box, if shown) while the Windows voice reads that step's voice text, with subtitles, then it moves on to the next step, in the editor's order. A step with no voice text is shown for 4 seconds. Pictures of different sizes are fitted into a 1920 × 1080 video on a white background. The Word guide and PowerPoint slides are made exactly as for recorded demos.
+- **"Save as zip"** button after any export: packs `training.mp4`, `guide.docx` and `slides.pptx` into one zip file (you choose where to save it; the exports folder is suggested), ready to send.
+- Everything works on any PC with nothing installed.
+
+**Working when:** importing a .pptx with speaker notes and a .docx with screenshots each gives sensible steps with the right pictures; a .doc or .ppt gives the "Save As" message; placing the red box and exporting gives a slideshow video with voice, boxes and subtitles, plus the Word guide and slides; "Save as zip" makes one zip with the three files; with Gemini set up, "Tidy the text with AI" asks first and then rewrites the text.
+
 ---
 
 ## 3. Test flow (the same one every phase)
@@ -243,6 +259,7 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 6. **From Phase 3 on:** move the project folder to another place (for example, the Desktop), use **Open project**, and check that everything still loads.
 7. **From Phase 6 on:** talk while you record, so your voice is recorded too.
 8. **In Phase 8:** repeat the flow with the portable version in a fresh Windows user account where FFmpeg isn't installed and Node isn't available.
+9. **From Phase 9 on:** import a .pptx and a .docx guide, place the red box on one step, export, and click **Save as zip**.
 
 ---
 

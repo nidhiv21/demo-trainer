@@ -2,7 +2,7 @@
 // how long to freeze on the frame before each click while the voice plays, the subtitles, and the FFmpeg filter text.
 // No Node or Electron imports here, so it is easy to unit test.
 import { highlightThickness, type Size } from './exportLayout'
-import type { HighlightBox, Step } from './project'
+import { boxShown, type HighlightBox, type Step } from './project'
 import { SCREENSHOT_OFFSET_SECONDS } from './recording'
 
 export const VIDEO_FPS = 30
@@ -28,7 +28,7 @@ export const MIN_PIECE = 0.1
 export const VIDEO_HIGHLIGHT_COLOR = '0xEF4444'
 export const SRT_FILE = 'training.srt'
 
-export type TimelineStep = Pick<Step, 'id' | 'start_time' | 'end_time' | 'highlight_box' | 'narration_text'>
+export type TimelineStep = Pick<Step, 'id' | 'start_time' | 'end_time' | 'highlight_box' | 'narration_text' | 'show_box'>
 
 /** One cut of the recording, in the order it appears in the new video. */
 export interface Piece {
@@ -124,7 +124,7 @@ export function buildTimeline(steps: TimelineStep[], voiceDurations: Map<string,
     const clickAt = freeze + clamp(step.start_time, start, end) - start
     const boxUntil = Math.min(freeze + (end - start), clickAt + BOX_AFTER_CLICK)
     add(start, end, freeze, step.id)
-    boxes.push({ stepId: step.id, box: step.highlight_box, from: r3(stepOut), to: r3(stepOut + boxUntil) })
+    if (boxShown(step)) boxes.push({ stepId: step.id, box: step.highlight_box, from: r3(stepOut), to: r3(stepOut + boxUntil) })
     if (voice > 0) {
       voices.push({ stepId: step.id, at: r3(stepOut), duration: r3(voice) })
       cues.push(...captionCues(step.narration_text, stepOut, voice))
@@ -148,6 +148,7 @@ export function buildMyVoiceTimeline(steps: TimelineStep[], videoDuration: numbe
   const boxes: BoxShow[] = []
   let previousTo = 0
   for (const step of sorted) {
+    if (!boxShown(step)) continue
     const click = clamp(step.start_time, 0, total)
     const from = Math.max(previousTo, click - BOX_BEFORE_CLICK_MY_VOICE)
     const to = Math.min(total, click + BOX_AFTER_CLICK)
@@ -308,4 +309,79 @@ function r3(n: number): number {
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(Math.max(n, min), Math.max(min, max))
+}
+
+// ---------- Slideshow (Phase 9: imported Word/PowerPoint guides) ----------
+
+/** The picture shows this long before the voice starts, in seconds. */
+export const SLIDE_LEAD = 0.5
+/** How long a step without voice text stays on screen, in seconds. */
+export const SILENT_SLIDE_SECONDS = 4
+/** The slideshow video's size. Each picture is fitted inside it, on white. */
+export const SLIDESHOW_SIZE: Size = { width: 1920, height: 1080 }
+
+export interface Slide {
+  stepId: string
+  /** Seconds into the video where this picture appears. */
+  at: number
+  duration: number
+}
+
+export interface SlideshowTimeline {
+  slides: Slide[]
+  voices: VoicePlacement[]
+  cues: Cue[]
+  duration: number
+}
+
+/**
+ * Plans a slideshow: the steps in the editor's order, one picture each. A picture shows
+ * for a moment, then its voice and subtitles play, then a short pause before the next.
+ * `voiceDurations` has the voice length per step id; steps without a voice are missing from it.
+ */
+export function buildSlideshowTimeline(steps: Pick<Step, 'id' | 'narration_text'>[], voiceDurations: Map<string, number>): SlideshowTimeline {
+  const slides: Slide[] = []
+  const voices: VoicePlacement[] = []
+  const cues: Cue[] = []
+  let out = 0
+  for (const step of steps) {
+    const voice = voiceDurations.get(step.id) ?? 0
+    const duration = voice > 0 ? SLIDE_LEAD + voice + VOICE_BREATH : SILENT_SLIDE_SECONDS
+    slides.push({ stepId: step.id, at: r3(out), duration: r3(duration) })
+    if (voice > 0) {
+      voices.push({ stepId: step.id, at: r3(out + SLIDE_LEAD), duration: r3(voice) })
+      cues.push(...captionCues(step.narration_text, out + SLIDE_LEAD, voice))
+    }
+    out += r3(duration)
+  }
+  return { slides, voices, cues, duration: r3(out) }
+}
+
+/**
+ * The FFmpeg filter graph for a slideshow. Inputs are: 0 to n-1 = one picture per slide
+ * (each already looped for its duration), n = silence, n+1 onwards = the voice files in
+ * the order of `timeline.voices`. Outputs are [vout] and [aout].
+ */
+export function buildSlideshowFilter(timeline: SlideshowTimeline, frame: Size, burnSubtitles: boolean, srtFile = SRT_FILE): string {
+  const n = timeline.slides.length
+  const { width: w, height: h } = frame
+  const parts: string[] = []
+  timeline.slides.forEach((_, i) => {
+    parts.push(
+      `[${i}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=white,setsar=1,fps=${VIDEO_FPS},format=yuv420p[s${i}]`
+    )
+  })
+  let video = `${timeline.slides.map((_, i) => `[s${i}]`).join('')}concat=n=${n}:v=1:a=0`
+  if (burnSubtitles) {
+    video += `,subtitles=filename=${srtFile}:force_style='FontName=Arial,FontSize=15,PrimaryColour=&H00FFFFFF,OutlineColour=&H80000000,BorderStyle=3,Outline=2,Shadow=0,MarginV=16'`
+  }
+  parts.push(`${video}[vout]`)
+  const voiceLabels: string[] = []
+  timeline.voices.forEach((v, i) => {
+    parts.push(`[${n + 1 + i}:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=delays=${Math.round(v.at * 1000)}:all=1[a${i}]`)
+    voiceLabels.push(`[a${i}]`)
+  })
+  parts.push(`[${n}:a]atrim=end=${f3(timeline.duration)}[sil]`)
+  parts.push(`[sil]${voiceLabels.join('')}amix=inputs=${voiceLabels.length + 1}:duration=first:normalize=0:dropout_transition=0[aout]`)
+  return parts.join(';\n') + '\n'
 }

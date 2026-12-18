@@ -8,6 +8,7 @@ import type { LoadedProject, OpenProjectResult, PickProjectResult, ProjectFolder
 import {
   buildQuickSteps,
   checkEventsFile,
+  isImported,
   parseJsonText,
   PROJECT_FILE,
   validateProject,
@@ -219,7 +220,7 @@ export function describeLoaded(folder: string, project: ProjectFile, warnings: s
       `${missingScreenshots.length} ${missingScreenshots.length === 1 ? 'screenshot is' : 'screenshots are'} missing from the screenshots folder. Check that the whole project folder was copied or unzipped.`
     )
   }
-  if (!existsSync(join(folder, ...project.video.split('/')))) {
+  if (!isImported(project) && !existsSync(join(folder, ...project.video.split('/')))) {
     allWarnings.push(`The video (${project.video}) is missing from the project folder. Check that the whole project folder was copied or unzipped.`)
   }
   const hasMyVoice = existsSync(join(folder, MY_VOICE_FILE))

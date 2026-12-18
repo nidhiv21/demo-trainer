@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  boxShown,
   buildQuickSteps,
   checkEventsFile,
   defaultHighlightBox,
   defaultProjectTitle,
+  isImported,
   isSafeRelativePath,
   newStepId,
   parseJsonText,
@@ -207,5 +209,56 @@ describe('reading files', () => {
   it('knows when a step needs text', () => {
     expect(stepNeedsText({ title: 'a', description: 'b', narration_text: 'c' })).toBe(false)
     expect(stepNeedsText({ title: 'a', description: '', narration_text: 'c' })).toBe(true)
+  })
+})
+
+describe('imported projects (Phase 9)', () => {
+  const importedStep = {
+    id: 'step-1234',
+    title: 'Open the menu',
+    description: 'Click File.',
+    screenshot: 'screenshots/image_001.png',
+    highlight_box: { x: 880, y: 510, w: 160, h: 60 },
+    narration_text: 'Click File.',
+    start_time: 0,
+    end_time: 1,
+    needs_text: false,
+    show_box: false
+  }
+
+  it('allows an empty video and keeps source, imported_from and show_box', () => {
+    const result = validateProject({
+      schema_version: 1,
+      title: 'Guide',
+      video: '',
+      voice_source: 'mine',
+      source: 'import',
+      imported_from: 'C:\\Users\\Jane Doe\\Guide.docx',
+      steps: [importedStep]
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.project.source).toBe('import')
+    expect(result.project.imported_from).toBe('Guide.docx')
+    expect(result.project.voice_source).toBe('ai')
+    expect(result.project.steps[0].show_box).toBe(false)
+    expect(Object.keys(result.project)).toEqual(['schema_version', 'title', 'video', 'voice_source', 'source', 'imported_from', 'steps'])
+  })
+
+  it('still needs a video for recordings, and checks the new fields', () => {
+    expect(validateProject({ schema_version: 1, title: 'x', video: '', steps: [importedStep] }).ok).toBe(false)
+    expect(validateProject({ schema_version: 1, title: 'x', video: '', source: 'word', steps: [importedStep] }).ok).toBe(false)
+    expect(validateProject({ schema_version: 1, title: 'x', video: '', source: 'import', steps: [{ ...importedStep, show_box: 'no' }] }).ok).toBe(false)
+  })
+
+  it('leaves older projects without the new fields unchanged', () => {
+    const { show_box: _hidden, ...oldStep } = importedStep
+    const result = validateProject({ schema_version: 1, title: 'x', video: 'recording.mp4', steps: [oldStep] })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect('source' in result.project).toBe(false)
+    expect('show_box' in result.project.steps[0]).toBe(false)
+    expect(boxShown(result.project.steps[0])).toBe(true)
+    expect(isImported(result.project)).toBe(false)
   })
 })

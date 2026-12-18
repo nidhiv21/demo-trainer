@@ -50,6 +50,18 @@ voice goes in the training video. If the green bar doesn't move when you
 speak, open Windows Settings > Privacy & security > Microphone and turn on
 "Let desktop apps access your microphone".
 
+Already have a Word or PowerPoint guide? Click "Import Word/PPT" on the
+start screen and choose a .docx or .pptx file. Each screenshot (with its
+text, and its PowerPoint speaker notes) becomes one step. The red box
+starts hidden: click "Place the red box" on a step to show it. If you set
+up Gemini (section 3), "Tidy the text with AI" rewrites the text for you.
+Export makes a slideshow video: each screenshot is shown while the voice
+reads it. Old .doc or .ppt files: open them in Word or PowerPoint first and
+use File > Save As to save them as .docx or .pptx.
+
+Sending the finished training: after Export, click "Save as zip". It packs
+the video, Word guide and PowerPoint slides into one zip file.
+
 Sending a demo to someone: right-click the demo's folder in
 C:\Users\<your name>\DemoTrainer\Projects, choose "Compress to ZIP file"
 and send the zip. They unzip it and click "Open project".

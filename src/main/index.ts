@@ -5,6 +5,9 @@ import { evenCaptureRect, type Rect } from '@shared/recording'
 import { aiSettingsForScreen, changeAiSettings, removeGeminiKey, saveGeminiKey } from './ai'
 import { autoWrite } from './autoWrite'
 import { EXPORT_FILES, exportPath, exportProject } from './exports'
+import { lastSavedZip, saveExportsZip } from './exportZip'
+import { importGuide } from './importGuide'
+import { tidyText } from './tidyText'
 import { findFfmpeg } from './ffmpeg'
 import { log, logFilePath } from './log'
 import {
@@ -254,6 +257,15 @@ function registerIpc(): void {
   ipcMain.handle(IPC.autoWrite, (_e, folder: string, replace: unknown, consent: unknown) =>
     safely('auto-writing the steps', () => autoWrite(folder, replace === true, consent === true))
   )
+  ipcMain.handle(IPC.importGuide, () => safely('importing the guide', () => importGuide(mainWindow)))
+  ipcMain.handle(IPC.tidyText, (_e, folder: string, project: unknown, consent: unknown) =>
+    safely('tidying the text', () => tidyText(folder, project, consent === true))
+  )
+  ipcMain.handle(IPC.saveExportsZip, (_e, folder: string) => safely('saving the zip', () => saveExportsZip(folder, mainWindow)))
+  ipcMain.handle(IPC.showSavedZip, () => {
+    const zip = lastSavedZip()
+    if (zip) shell.showItemInFolder(zip)
+  })
   ipcMain.handle(IPC.openExport, async (_e, folder: string, requested: unknown) => {
     const what = EXPORT_FILES.find((f) => f === requested) ?? 'folder'
     const target = exportPath(folder, what)
