@@ -11,7 +11,7 @@ import { findFfmpeg } from './ffmpeg'
 import { log } from './log'
 import { readSettings, updateSettings } from './settings'
 
-export const BUNDLED_MODEL_NAME = 'ggml-base.en.bin'
+export const BUNDLED_MODEL_NAME = 'ggml-base.en-q5_1.bin'
 
 function bundledModelPath(): string {
   const base = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
@@ -58,7 +58,7 @@ export async function speechStatus(): Promise<SpeechStatus> {
       ready: false,
       canChoose: true,
       message:
-        'Speech-to-text is off: the speech model file was not found. Your voice is still recorded, and subtitles use each step\'s voice text instead. To turn it on, click "Choose speech model file" and pick ggml-base.en.bin.'
+        'Speech-to-text is off: the speech model file was not found. Your voice is still recorded, and subtitles use each step\'s voice text instead. To turn it on, click "Choose speech model file" and pick ggml-base.en-q5_1.bin (or ggml-base.en.bin).'
     }
   }
   return { ready: true, model: basename(model.path), source: model.source }
@@ -66,7 +66,7 @@ export async function speechStatus(): Promise<SpeechStatus> {
 
 export async function chooseSpeechModel(parent: BrowserWindow | null): Promise<SpeechStatus | { cancelled: true }> {
   const options: Electron.OpenDialogOptions = {
-    title: 'Choose the speech model file (for example ggml-base.en.bin)',
+    title: 'Choose the speech model file (for example ggml-base.en-q5_1.bin)',
     buttonLabel: 'Use this file',
     properties: ['openFile'],
     filters: [{ name: 'Speech model (whisper)', extensions: ['bin'] }]

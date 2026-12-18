@@ -198,7 +198,7 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
   - **Use AI voice (Windows)**: works exactly as in Phase 5.
 - **Speech-to-text (optional, free, offline):** whisper.cpp turns your voice into text with timings (`transcript.json`). It's used for subtitles that match what you actually said, and by Auto-write in Phase 7.
   - whisper.cpp comes **built into FFmpeg** (its `whisper` filter, in the "full" FFmpeg builds), so there is no separate program.
-  - It needs a speech model file, `ggml-base.en.bin` (148 MB). **The app never downloads it** (CLAUDE.md allows no internet calls except Gemini). It looks for the model in this order: the copy bundled with the app (`resources/whisper/`), then a file the user picked with **"Choose speech model file"**. See "The speech model file" in section 4.
+  - It needs a speech model file, `ggml-base.en-q5_1.bin` (57 MB: the English "base" model, quantized to make it smaller with the same quality; see section 4). **The app never downloads it** (CLAUDE.md allows no internet calls except Gemini). It looks for the model in this order: the copy bundled with the app (`resources/whisper/`), then a file the user picked with **"Choose speech model file"**. See "The speech model file" in section 4.
   - Without it (or with an FFmpeg that has no `whisper` filter), recording your voice still works, and subtitles use the step's voice text instead.
 - If no microphone is found, or Windows blocks it, a plain message says what to do (for example: "Windows is blocking the microphone. Open Settings → Privacy → Microphone and turn on access for desktop apps.").
 
@@ -223,7 +223,7 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 
 ### Phase 8: Portable version
 - `DemoTrainer-portable.zip`: a folder containing `DemoTrainer.exe`, with FFmpeg inside. No installation and no admin rights; unzip, then double-click.
-- The speech model (`resources/whisper/ggml-base.en.bin`) inside the zip, so colleagues need no download for speech-to-text. The bundled FFmpeg must be a "full" build that has the `whisper` filter.
+- The speech model (`resources/whisper/ggml-base.en-q5_1.bin`) inside the zip, so colleagues need no download for speech-to-text. The bundled FFmpeg must be a "full" build that has the `whisper` filter.
 - `README-for-colleagues.txt` inside the zip, including how to set up Auto-write (their own free Gemini key, or one you share with them), if they want it.
 - A desktop shortcut for you.
 
@@ -253,23 +253,39 @@ Each phase ends with: **the test flow passes**, then **a git commit**, so you ca
 - If `npm install` ever asks for extra tools, Claude will explain each click in plain language.
 
 ### The speech model file (Phase 6)
-Speech-to-text needs one model file. It is **not in git** (it's 148 MB; `resources/whisper/` is in `.gitignore`), so after a fresh clone you get it again once, by hand:
+Speech-to-text needs one model file. It is **not in git** (it's 57 MB; `resources/whisper/` is in `.gitignore`), so after a fresh clone you get it again once, by hand:
 
 | | |
 |---|---|
-| File | `ggml-base.en.bin` (English, "base" size) |
+| File | `ggml-base.en-q5_1.bin` (English, "base" size, quantized q5_1) |
 | Size | 147,964,211 bytes |
-| SHA-256 | `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002` |
-| From | https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin (the official whisper.cpp models, MIT licence) |
-| Put it in | `resources\whisper\ggml-base.en.bin` in this project folder |
-| Downloaded | 16 Dec 2026 |
+| SHA-256 | `4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f` |
+| From | https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin (the official whisper.cpp models, MIT licence) |
+| Put it in | `resources\whisper\ggml-base.en-q5_1.bin` in this project folder |
+| Downloaded | 17 Dec 2026 |
 
 To get it again:
 1. Open the link above in a browser; the download starts by itself.
 2. Move the file into `resources\whisper\` (create the folder if needed).
-3. Optional check, in PowerShell inside this folder: `Get-FileHash resources\whisper\ggml-base.en.bin`. The hash must match the SHA-256 above.
+3. Optional check, in PowerShell inside this folder: `Get-FileHash resources\whisper\ggml-base.en-q5_1.bin`. The hash must match the SHA-256 above. (`npm run dist` checks it too.)
+
+Why the quantized model: it is 57 MB instead of 148 MB (the full `ggml-base.en.bin`). Tested on 17 Dec 2026 on three of our own voice recordings with the bundled FFmpeg: the same phrases with the same timings (within about 1 to 2 seconds), only a few different words (mostly names the full model also got wrong), and slightly faster (about 4.4 s instead of 5 s per recording). The full model still works if chosen with "Choose speech model file".
 
 The same file is used by the app during development and is bundled into the portable zip in Phase 8, so it is only downloaded once.
+
+### Building the portable zip (Phase 8)
+On your PC, in this folder, run `npm run dist`. It:
+1. runs the checks and tests, and builds the app;
+2. copies FFmpeg from the "full" FFmpeg installed on this PC into `resources\ffmpeg\` (with its GPL licence), and checks the speech model's SHA-256 (nothing is downloaded);
+3. makes `release\DemoTrainer\` and zips it as `release\DemoTrainer-portable.zip`, after checking that no settings, logs, projects or API keys are inside.
+
+To keep the zip small, the build leaves out what the app never uses: Electron's other 54 languages (only `en-US` is kept), Electron's demo app, the WebGPU shader compiler (`dxcompiler.dll`), the copies of the Word and PowerPoint libraries the app doesn't load, source maps and type files, and the click library's Mac/Linux files and source code. It keeps on purpose the SwiftShader files (so the window still draws on PCs with weak graphics drivers, virtual machines and remote desktops) and all licence files. Only `ffmpeg.exe` is bundled from FFmpeg (no ffplay or ffprobe).
+
+Then `npm run install-for-me` unzips it into `C:\Users\<you>\DemoTrainer\App\DemoTrainer` and makes the "Demo Trainer" desktop shortcut. Run it again after each new build (close Demo Trainer first).
+
+Sizes (17 Dec 2026): the zip is about 270 MB (570 MB unzipped), down from 372 MB (744 MB). What is left is mostly Electron itself (about 130 MB in the zip; `DemoTrainer.exe` alone is 239 MB unzipped), FFmpeg (87 MB) and the speech model (54 MB). It is too big for email: share it through OneDrive or Teams files. The app isn't code-signed, so the first start shows "Windows protected your PC": More info, then Run anyway (no admin rights needed).
+
+Only one copy of Demo Trainer runs at a time on a Windows account, so close `npm run dev` before starting the portable version (or the other way round).
 
 ---
 

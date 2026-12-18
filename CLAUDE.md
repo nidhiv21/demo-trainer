@@ -34,6 +34,8 @@ src/preload/    the safe bridge between main and the screens (typed IPC)
 src/renderer/   React screens: home, recording toolbar, step editor
 src/shared/     project.json types, validation, pure helper logic
 .claude/commands/process-demo.md   the Claude Code slash command
+scripts/        portable build (npm run dist) and install-for-me (desktop shortcut)
+portable/       files added to the portable zip (README-for-colleagues.txt)
 ```
 - Use TypeScript strict mode.
 - The renderer has no direct Node access (contextIsolation on). It talks to the main process only through the typed preload API.

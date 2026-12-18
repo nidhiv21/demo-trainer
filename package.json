@@ -10,7 +10,9 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dist": "npm run typecheck && npm test && electron-vite build && node scripts/prepare-bundle.mjs && electron-builder --win dir && node scripts/make-zip.mjs",
+    "install-for-me": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-for-me.ps1"
   },
   "dependencies": {
     "docx": "^9.17.0",
@@ -23,6 +25,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "jszip": "^3.10.2",
     "react": "^19.3.1",
@@ -33,5 +36,52 @@
   },
   "allowScripts": {
     "electron@45.7.0": true
+  },
+  "build": {
+    "appId": "local.demotrainer.app",
+    "productName": "Demo Trainer",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**",
+      "package.json",
+      "!**/*.{map,md,ts,cts,mts}",
+      "!node_modules/@types/**",
+      "!node_modules/undici-types/**",
+      "!node_modules/docx/dist/!(index.cjs)",
+      "!node_modules/pptxgenjs/dist/!(pptxgen.cjs.js)",
+      "!node_modules/uiohook-napi/{src,libuiohook,binding.gyp}{,/**}",
+      "!node_modules/uiohook-napi/prebuilds/{darwin-*,linux-*,win32-arm64}{,/**}"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/ffmpeg",
+        "to": "ffmpeg"
+      },
+      {
+        "from": "resources/whisper",
+        "to": "whisper",
+        "filter": [
+          "ggml-base.en-q5_1.bin",
+          "SOURCE.txt"
+        ]
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/uiohook-napi/prebuilds/win32-x64/**"
+    ],
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        "dir"
+      ],
+      "executableName": "DemoTrainer",
+      "signAndEditExecutable": false
+    }
   }
 }
