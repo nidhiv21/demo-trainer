@@ -275,7 +275,7 @@ Speech-to-text needs one model file. It is **not in git** (it's 57 MB; `resource
 | | |
 |---|---|
 | File | `ggml-base.en-q5_1.bin` (English, "base" size, quantized q5_1) |
-| Size | 147,964,211 bytes |
+| Size | 59,721,011 bytes |
 | SHA-256 | `4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f` |
 | From | https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin (the official whisper.cpp models, MIT licence) |
 | Put it in | `resources\whisper\ggml-base.en-q5_1.bin` in this project folder |
